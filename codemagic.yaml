@@ -1,0 +1,69 @@
+# Codemagic（クラウドの Mac）で iPhone アプリをビルドして TestFlight へ送る設定。
+# 手順は store/SUBMIT.md。Windows だけで完結させるための仕組みで、署名は Codemagic が
+# App Store Connect の API キーで自動的に行う（証明書・プロビジョニングを自分で作らなくてよい）。
+#
+# 事前にユーザーが Codemagic の画面で用意するもの（値はここに書かない）:
+#   - チーム設定 > Integrations > App Store Connect に API キーを登録し、名前を "pachinko-td-asc" にする
+#   - 環境変数グループ "pachinko_td_secrets"（Secure にチェック）:
+#       ADMOB_IOS_APP_ID            AdMob の iOS アプリ ID（ca-app-pub-…~…）
+#       VITE_ADMOB_BANNER_IOS       AdMob の iOS バナー広告ユニット ID（ca-app-pub-…/…）
+#       VITE_ADMOB_INTERSTITIAL_IOS AdMob の iOS インタースティシャル広告ユニット ID（ca-app-pub-…/…）
+#       VITE_ADMOB_REWARDED_IOS     AdMob の iOS リワード広告ユニット ID（ヒントの追加用。無ければテスト用 ID で動く）
+#       APP_STORE_APPLE_ID          App Store Connect のアプリの Apple ID（数字）
+#       CERTIFICATE_PRIVATE_KEY     配布用証明書の RSA 秘密鍵（PEM 全文。一度作って使い回す）
+#   上の 3 つが無いときは Google のテスト用広告のまま出来上がる（審査には出さないこと）。
+
+workflows:
+  ios-testflight:
+    name: iOS → TestFlight
+    max_build_duration: 40
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: pachinko-td-asc
+    environment:
+      groups:
+        - pachinko_td_secrets
+      node: 24
+      xcode: latest
+      cocoapods: default
+      vars:
+        BUNDLE_ID: com.masatomasa.pachinkotd
+        XCODE_PROJECT: ios/App/App.xcodeproj
+        XCODE_SCHEME: App
+    # triggering を書かない = 手動実行のみ（無料枠の 500 分を勝手に使わないため）
+    cache:
+      cache_paths:
+        - $HOME/.npm
+    scripts:
+      - name: 依存を入れる
+        script: npm ci
+      - name: Web をアプリ用にビルドして iOS へ同期
+        script: |
+          npm run build:app
+          npx cap sync ios
+      - name: 本番の AdMob アプリ ID を差し込む
+        script: node scripts/set-admob-ids.mjs
+      - name: 署名の準備（App Store Connect API キーで自動）
+        script: |
+          keychain initialize
+          app-store-connect fetch-signing-files "$BUNDLE_ID"             --type IOS_APP_STORE --create             --certificate-key "$CERTIFICATE_PRIVATE_KEY"
+          keychain add-certificates
+          xcode-project use-profiles
+      - name: ビルド番号を TestFlight の最新 + 1 にする
+        script: |
+          LATEST=$(app-store-connect get-latest-testflight-build-number "$APP_STORE_APPLE_ID" || echo 0)
+          NEXT=$((LATEST + 1))
+          echo "build number: $NEXT"
+          sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = $NEXT;/g" "$XCODE_PROJECT/project.pbxproj"
+      - name: ipa を作る
+        script: |
+          xcode-project build-ipa \
+            --project "$XCODE_PROJECT" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true   # TestFlight に送る（審査提出は App Store Connect で手動）
