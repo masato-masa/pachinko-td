@@ -1,0 +1,67 @@
+import { useState } from 'react';
+import { motion } from 'motion/react';
+import type { Save } from '../core/save';
+import { BANNER_H } from '../native/ads';
+import { isNativeApp } from '../native/platform';
+import { openPrivacy } from './privacy';
+
+interface Props {
+  save: Save;
+  onPlay: () => void;
+  onUpgrade: () => void;
+  onSettings: (p: Partial<Save['settings']>) => void;
+}
+
+export function Title({ save, onPlay, onUpgrade, onSettings }: Props) {
+  const [sheet, setSheet] = useState(false);
+  const total = save.stars.filter((s) => s > 0).length;
+  return (
+    <motion.div className="screen title" style={{ paddingBottom: isNativeApp ? BANNER_H + 16 : 16 }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, pointerEvents: 'none' }}>
+      <div className="title-logo">
+        <motion.img src={`${import.meta.env.BASE_URL}cats/normal.png`} alt="" className="title-cat" animate={{ y: [0, -8, 0] }} transition={{ repeat: Infinity, duration: 2.4, ease: 'easeInOut' }} />
+        <h1>
+          にゃんだま
+          <br />
+          ディフェンス
+        </h1>
+        <p className="sub">ゴムをひいて、はなして、おうちをまもれ</p>
+      </div>
+      <div className="title-menu">
+        <motion.button className="btn big" whileTap={{ scale: 0.95 }} onClick={onPlay}>
+          あそぶ {total > 0 && <small>★{save.stars.reduce((a, b) => a + b, 0)}</small>}
+        </motion.button>
+        <motion.button className="btn" whileTap={{ scale: 0.95 }} onClick={onUpgrade}>
+          パチンコをきたえる
+        </motion.button>
+        <button className="btn ghost" onClick={() => setSheet(true)}>
+          せってい
+        </button>
+      </div>
+      {sheet && (
+        <div className="overlay" onClick={() => setSheet(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <h2>せってい</h2>
+            {(
+              [
+                ['sound', 'おと'],
+                ['haptics', 'しんどう（アプリのみ）'],
+                ['shake', '画面のゆれ'],
+              ] as const
+            ).map(([k, label]) => (
+              <label key={k} className="row">
+                <span>{label}</span>
+                <input type="checkbox" checked={save.settings[k]} onChange={(e) => onSettings({ [k]: e.target.checked })} />
+              </label>
+            ))}
+            <button className="btn ghost" onClick={() => void openPrivacy()}>
+              広告とプライバシーの設定
+            </button>
+            <button className="btn" onClick={() => setSheet(false)}>
+              とじる
+            </button>
+          </div>
+        </div>
+      )}
+    </motion.div>
+  );
+}
