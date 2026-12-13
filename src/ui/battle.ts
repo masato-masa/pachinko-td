@@ -10,6 +10,7 @@ import {
   fire,
   nextBallKind,
   preview,
+  selectBall,
   step,
   MIN_SPEED,
   type BallKind,
@@ -211,6 +212,8 @@ export class Battle {
   comboT = 0;
   comboN = 0;
   comboText!: Text;
+  ballName!: Text;
+  slotTap = -1; // 玉のスロットの上で押しはじめたとき、そのスロット
   shownGold = 0;
   pending = 0;
   private offX = 0;
@@ -286,6 +289,12 @@ export class Battle {
     this.comboText.position.set(W / 2, this.H * 0.3);
     this.comboText.alpha = 0;
     this.layerTop.addChild(this.comboText);
+    this.ballName = new Text({
+      text: '',
+      style: { fontSize: 13, fontWeight: '900', fill: 0xffffff, stroke: { color: 0x3a2a20, width: 4 }, fontFamily: 'system-ui, sans-serif' },
+    });
+    this.ballName.anchor.set(1, 1);
+    this.layerTop.addChild(this.ballName);
 
     this.bindInput(app.canvas);
     const onResize = () => this.resize();
@@ -330,17 +339,47 @@ export class Battle {
     this.layerBg.addChild(g);
   }
 
+  // ---------- 玉のスロット（右下。タップで切りかえ） ----------
+  private slotPos(i: number): { x: number; y: number } {
+    const n = this.s.loadout.length;
+    return { x: W - 30 - (n - 1 - i) * 42, y: this.H - 52 };
+  }
+
+  private slotAt(x: number, y: number): number {
+    for (let i = 0; i < this.s.loadout.length; i++) {
+      const c = this.slotPos(i);
+      if ((x - c.x) ** 2 + (y - c.y) ** 2 <= 22 * 22) return i;
+    }
+    return -1;
+  }
+
+  private pickSlot(i: number): void {
+    if (selectBall(this.s, i)) {
+      sfx.click();
+      haptic('tick');
+    }
+  }
+
   // ---------- 入力 ----------
   private bindInput(cv: HTMLCanvasElement): void {
     const toLocal = (e: PointerEvent) => {
       const r = cv.getBoundingClientRect();
       return { x: (e.clientX - r.left) / this.scale, y: (e.clientY - r.top - this.offY) / this.scale };
     };
+    let pid = -1;
     const down = (e: PointerEvent) => {
       if (this.paused || this.s.done) return;
       const p = toLocal(e);
+      const slot = this.slotAt(p.x, p.y);
+      if (this.pulling) {
+        // 引いている間に、別の指でスロットをタップしたら切りかえ
+        if (slot >= 0) this.pickSlot(slot);
+        return;
+      }
       if (p.y < this.H * 0.52) return; // 引けるのは下のほう
       cv.setPointerCapture(e.pointerId);
+      pid = e.pointerId;
+      this.slotTap = slot;
       this.pulling = true;
       this.atMax = false;
       this.startX = p.x;
@@ -349,7 +388,7 @@ export class Battle {
       haptic('tick');
     };
     const move = (e: PointerEvent) => {
-      if (!this.pulling) return;
+      if (!this.pulling || e.pointerId !== pid) return;
       const p = toLocal(e);
       let dx = p.x - this.startX;
       let dy = p.y - this.startY;
@@ -360,12 +399,23 @@ export class Battle {
       }
       this.pull = { x: dx, y: dy };
     };
-    const up = () => {
-      if (!this.pulling) return;
+    const up = (e: PointerEvent) => {
+      if (!this.pulling || e.pointerId !== pid) return;
       this.pulling = false;
       sfx.pullStop();
       const len = Math.hypot(this.pull.x, this.pull.y);
       const valid = len >= 14 && this.pull.y > len * 0.2;
+      const tapped = this.slotTap;
+      this.slotTap = -1;
+      if (!valid && len < 10 && tapped >= 0) {
+        // スロットをタップした（ほとんど動かしていない）→ 玉を切りかえ
+        this.pickSlot(tapped);
+        this.pouch.x = this.pull.x;
+        this.pouch.y = this.pull.y;
+        this.pouch.vx = this.pouch.vy = 0;
+        this.pull = { x: 0, y: 0 };
+        return;
+      }
       if (!valid) {
         if (len >= 6) sfx.cancel();
         // 袋が戻る（ゆるむ）
@@ -692,12 +742,19 @@ export class Battle {
     h.roundRect(x0, hy, wBar, 11, 5).fill({ color: 0x000000, alpha: 0.35 });
     const ratio = Math.max(0, s.baseHp / s.baseMax);
     h.roundRect(x0, hy, Math.max(0, wBar * ratio), 11, 5).fill(ratio > 0.5 ? 0x7be08a : ratio > 0.25 ? 0xffd166 : 0xe63946);
+    // 玉のスロット（えらんでいる玉は大きく、白いふち）
     for (let i = 0; i < s.loadout.length; i++) {
-      const on = (s.shotIdx % s.loadout.length) === i;
-      const cx = x0 + 14 + i * 28;
-      const cy = hy - 20;
-      h.circle(cx, cy, on ? 11 : 8).fill(hex(BALL_INFO[s.loadout[i]].color)).stroke({ width: on ? 3 : 1.5, color: on ? 0xffffff : 0x00000044 });
+      const on = s.sel === i;
+      const c = this.slotPos(i);
+      const col = BALL_INFO[s.loadout[i]].color;
+      h.circle(c.x, c.y, 19).fill({ color: 0x000000, alpha: on ? 0.32 : 0.18 });
+      h.circle(c.x, c.y, on ? 14 : 10).fill(hex(col)).stroke({ width: on ? 3 : 1.5, color: on ? 0xffffff : mix(col, '#000000', 0.4) });
+      h.circle(c.x - (on ? 4 : 3), c.y - (on ? 5 : 3.5), on ? 3.5 : 2.5).fill({ color: 0xffffff, alpha: 0.55 });
     }
+    const last = this.slotPos(s.loadout.length - 1);
+    const name = BALL_INFO[nextBallKind(s)].name;
+    if (this.ballName.text !== name) this.ballName.text = name;
+    this.ballName.position.set(last.x + 18, last.y - 22);
     // 連続ヒットの表示
     if (this.comboT > 0) {
       this.comboT -= dt;

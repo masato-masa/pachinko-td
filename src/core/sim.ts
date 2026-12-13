@@ -114,18 +114,21 @@ export interface State {
   stage: StageDef;
   stats: Stats;
   loadout: BallKind[];
+  sel: number; // 今えらんでいる玉のスロット（プレイヤーがタップで切りかえる）
   events: Ev[];
   combo: number; // 直近 1 発の連続ヒット数（音階用。発射ごとに数える）
 }
 
 export const MIN_SPEED = 380;
 export const MAX_PULL = 95;
+export const BASE_DY = 150; // 画面の下からおうちの線（自分のエリアの上端）まで
+export const SLING_DY = 20; // おうちの線からパチンコの中心まで（Y 字の先が線のすぐ下に来る）
 
 export function create(stage: StageDef, stats: Stats, loadout: BallKind[], H: number): State {
   return {
     H,
-    baseY: H - 150,
-    sling: { x: W / 2, y: H - 70 },
+    baseY: H - BASE_DY,
+    sling: { x: W / 2, y: H - BASE_DY + SLING_DY },
     t: 0,
     enemies: [],
     balls: [],
@@ -143,6 +146,7 @@ export function create(stage: StageDef, stats: Stats, loadout: BallKind[], H: nu
     stage,
     stats,
     loadout: loadout.length ? loadout : ['yarn'],
+    sel: 0,
     events: [],
     combo: 0,
   };
@@ -174,9 +178,16 @@ export const BASE_HP = 14;
 export const GOLD_K = 0.2; // お金の全体の係数（バランス用）
 export const SPEED_K = 1.35; // 敵の速さの全体の係数
 
-/** 次に出る玉の種類（3 スロットを順番に使う）。 */
+/** 次に出る玉の種類（えらんでいるスロットの玉）。 */
 export function nextBallKind(s: State): BallKind {
-  return s.loadout[s.shotIdx % s.loadout.length];
+  return s.loadout[s.sel % s.loadout.length];
+}
+
+/** 玉のスロットを切りかえる。変わったら true。 */
+export function selectBall(s: State, i: number): boolean {
+  if (s.done || i < 0 || i >= s.loadout.length || i === s.sel) return false;
+  s.sel = i;
+  return true;
 }
 
 export function canFire(s: State): boolean {

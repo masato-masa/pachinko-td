@@ -154,7 +154,7 @@ export function Upgrade({ save, update, onBack }: Props) {
       </div>
       <div className="scroll">
         <Preview save={save} />
-        <h3>戦闘にもっていく玉（3つ・じゅんばんに使う）</h3>
+        <h3>戦闘にもっていく玉（3つ・戦闘中にタップで切りかえ）</h3>
         <div className="slots">
           {save.loadout.map((k, i) => (
             <button key={i} className={'slot' + (i === slot ? ' on' : '')} onClick={() => setSlot(i)}>
