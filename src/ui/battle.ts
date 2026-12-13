@@ -1,6 +1,6 @@
 // 戦闘画面（PixiJS v8）。ゲームロジックは core/sim.ts。ここは「描く・入力を受ける・演出を出す」だけ。
 // 絵は art.ts（絵本風。コードで描く）。猫だけ画像。
-import { Application, Assets, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
+import { Application, Assets, Container, Graphics, Rectangle, Sprite, Text, Texture } from 'pixi.js';
 import {
   BALL_R,
   MAX_PULL,
@@ -340,8 +340,14 @@ export class Battle {
       bg.width = W;
       bg.height = h;
       bg.y = this.s.baseY - ribbon * h;
-      const fill = new Graphics().rect(0, 0, W, Math.max(0, bg.y) + 2).fill(parseInt(top.slice(1), 16));
-      this.layerBg.addChild(fill, bg);
+      // 上の空きは、画像のいちばん上の 1 行を縦に伸ばしてうめる（単色だと画像との境目に線が出る）
+      const topH = Math.max(0, bg.y) + 2;
+      const fill = new Graphics().rect(0, 0, W, topH).fill(parseInt(top.slice(1), 16));
+      const rowTex = new Texture({ source: bgTex.source, frame: new Rectangle(0, 1, bgTex.source.width, 1) });
+      const row = new Sprite(rowTex);
+      row.width = W;
+      row.height = topH;
+      this.layerBg.addChild(fill, row, bg);
     }
     // 横長の画面で、はみ出した飾りが見えないように切りとる
     const m = new Graphics().rect(0, 0, W, this.H).fill(0xffffff);
