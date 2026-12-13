@@ -1,7 +1,16 @@
 node_modules
 dist
 dist-app
-.claude
 *.tmp.*
 .env.app.local
 art-src/
+
+# Claude Code Game Studios（ローカル専用。.claude 本体はコミットする）
+.claude/settings.local.json
+.claude/agent-memory/
+.claude/worktrees/
+CLAUDE.local.md
+project.local.yaml
+production/session-logs/
+production/session-state/
+.scratch/
