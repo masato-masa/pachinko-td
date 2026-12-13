@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { rewardedAvailable, showRewarded } from '../native/ads';
 import { haptic, sfx } from './audio';
 import { fmt, useCount } from './count';
+import { Art } from './ArtImg';
 
 export interface ResultData {
   win: boolean;
@@ -70,14 +71,14 @@ export function Result({ data, gold, hasNext, onDouble, onNext, onRetry, onUpgra
         <div className="big-stars">
           {[1, 2, 3].map((n) => (
             <motion.span key={n} className={n <= starsOn ? 'on' : ''} animate={n <= starsOn ? { scale: [2.2, 1], rotate: [-30, 0] } : { scale: 1 }} transition={{ type: 'spring', stiffness: 420, damping: 13 }}>
-              ★
+              <Art n="star" />
             </motion.span>
           ))}
         </div>
       )}
       <div className="stat">たおした {data.killed} / {data.total}</div>
       <div className="gain">
-        <span className="coin" /> +{fmt(shown)}
+        <Art n="coin" className="coin" /> +{fmt(shown)}
         {!data.win && <small>（まけても 3わり）</small>}
         {data.win && !data.first && <small>（クリアずみは はんがく）</small>}
         {doubled && <small className="x2">×2！</small>}
@@ -86,7 +87,7 @@ export function Result({ data, gold, hasNext, onDouble, onNext, onRetry, onUpgra
       <div className="actions">
         {rewardedAvailable && !doubled && data.gold > 0 && (
           <motion.button className="btn reward" whileTap={{ scale: 0.95 }} onClick={() => void double()} disabled={busy}>
-            📺 広告を見て ×2
+            広告を見て ×2
           </motion.button>
         )}
         {data.win && hasNext && (

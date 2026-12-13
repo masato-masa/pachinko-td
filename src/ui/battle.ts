@@ -22,7 +22,8 @@ import {
 } from '../core/sim';
 import { BALL_INFO } from '../core/stages';
 import { haptic, prefs, sfx } from './audio';
-import { BALL_ART, ENEMY_COLOR, INK, drawBackground, drawBall, drawEnemy, drawSlingWood, hex, mix as mixN } from './art';
+import { BALL_ART, ENEMY_COLOR, INK } from './art';
+import { art, artSprite, bgMeta, loadArt, loadBgMeta } from './sprites';
 
 export interface BattleResult {
   win: boolean;
@@ -63,11 +64,11 @@ export interface BattleOpts {
 
 interface EView {
   c: Container;
-  body: Graphics;
+  body: Sprite;
   bar: Graphics;
   ring: Graphics;
   warn: Graphics;
-  flash: Graphics;
+  flash: Sprite;
   sq: number;
   hp: number;
   ph: number; // ゆらゆらの位相
@@ -94,10 +95,11 @@ interface Coin {
 
 function makeEnemyView(e: Enemy): EView {
   const c = new Container();
-  const body = new Graphics();
   const r = e.r;
-  drawEnemy(body, e.kind, r, e.id * 31 + 7);
-  const flash = new Graphics().circle(0, 0, r + 1).fill(0xffffff);
+  const body = artSprite(e.kind, r * 2.16);
+  const flash = artSprite(e.kind, r * 2.16);
+  flash.tint = 0xffffff;
+  flash.blendMode = 'add';
   flash.alpha = 0;
   // ねらっている敵の目じるし（点線の輪）
   const ring = new Graphics();
@@ -120,6 +122,9 @@ function makeEnemyView(e: Enemy): EView {
   return { c, body, bar, ring, warn, flash, sq: 0, hp: e.hp, ph: (e.id * 1.7) % 6.28 };
 }
 
+const SLING_H = 70; // パチンコの木の画像の高さ（論理 px）
+const SLING_DY0 = 16; // パチンコの中心から画像の中心までのずれ
+
 export class Battle {
   app!: Application;
   s: State;
@@ -133,17 +138,20 @@ export class Battle {
   layerB = new Container();
   layerTop = new Container();
   trails = new Graphics();
-  slingBack = new Graphics();
-  slingWood = new Graphics();
+  bandBack = new Sprite();
+  bandFront = new Sprite();
+  slingWood = new Sprite();
+  pouchSpr = new Sprite();
   sling = new Graphics();
   touch = new Graphics();
-  pouchBall = new Graphics();
-  slotBalls: Graphics[] = [];
+  pouchBall = new Sprite();
+  slotBalls: Sprite[] = [];
+  heartSpr: Sprite | null = null;
   slingTips = { lx: 0, rx: 0, ty: 0 };
   aim = new Graphics();
   hud = new Graphics();
   views = new Map<number, EView>();
-  bviews = new Map<number, Graphics>();
+  bviews = new Map<number, Sprite>();
   trailPts = new Map<number, { x: number; y: number }[]>();
   parts: Particle[] = [];
   partFree: Sprite[] = [];
@@ -228,11 +236,12 @@ export class Battle {
     this.dot = app.renderer.generateTexture(dg);
     const sg = new Graphics().star(10, 10, 5, 10, 4.5).fill(0xffffff);
     this.starTex = app.renderer.generateTexture(sg);
-    const cg = new Graphics().circle(8, 8, 7).fill(0xf6c94c).stroke({ width: 2, color: INK });
-    cg.circle(8, 8, 3.2).stroke({ width: 1.3, color: 0xb5861b });
-    cg.circle(5.5, 5.5, 1.6).fill({ color: 0xffffff, alpha: 0.8 });
-    this.coinTex = app.renderer.generateTexture(cg);
 
+
+    await Promise.all([loadArt(), loadBgMeta()]);
+    if (this.destroyed) return;
+    this.coinTex = art('coin') ?? this.dot;
+    this.starTex = art('star') ?? this.starTex;
     this.drawBg();
     try {
       const base = import.meta.env.BASE_URL;
@@ -241,18 +250,17 @@ export class Battle {
       cat.anchor.set(0.5, 1);
       cat.width = 76;
       cat.scale.y = cat.scale.x;
-      cat.position.set(50, this.H - 14);
+      cat.position.set(W - 50, this.H - 14);
       this.cat = cat;
       this.layerBg.addChild(cat);
     } catch {
       /* 猫の画像が読めなくても遊べる */
     }
     this.layerB.addChild(this.trails);
-    this.slingTips = drawSlingWood(this.slingWood, this.s.sling.x, this.s.sling.y);
-    this.layerTop.addChild(this.touch, this.aim, this.slingBack, this.slingWood, this.sling, this.pouchBall, this.hud);
+    this.setupSling();
+    this.layerTop.addChild(this.touch, this.aim, this.bandBack, this.slingWood, this.bandFront, this.pouchSpr, this.sling, this.pouchBall, this.hud);
     for (const k of this.s.loadout) {
-      const sb = new Graphics();
-      drawBall(sb, k, 8);
+      const sb = artSprite(k, 28);
       this.slotBalls.push(sb);
       this.layerTop.addChild(sb);
     }
@@ -268,7 +276,7 @@ export class Battle {
       text: '',
       style: { fontSize: 13, fontWeight: '900', fill: CREAM, stroke: { color: INK, width: 4 }, fontFamily: FONT },
     });
-    this.ballName.anchor.set(1, 1);
+    this.ballName.anchor.set(0, 1);
     this.layerTop.addChild(this.ballName);
     this.hpText = new Text({
       text: '',
@@ -322,19 +330,60 @@ export class Battle {
   }
 
   private drawBg(): void {
-    const g = new Graphics();
-    drawBackground(g, this.o.stage.world, this.H, this.s.baseY);
-    this.layerBg.addChild(g);
+    const world = this.o.stage.world;
+    const bgTex = art('bg' + world) ?? art('bg0');
+    if (bgTex) {
+      // 画像（幅 W）の赤いリボンを「おうちの線」(baseY) に合わせる。足りない上のぶんは、画像の最上段の色でうめる
+      const h = (bgTex.height / bgTex.width) * W;
+      const ribbon = bgMeta.ribbon[bgTex === art('bg' + world) ? world : 0] ?? 0.68;
+      const top = bgMeta.top[bgTex === art('bg' + world) ? world : 0] ?? '#cde9f6';
+      const bg = new Sprite(bgTex);
+      bg.width = W;
+      bg.height = h;
+      bg.y = this.s.baseY - ribbon * h;
+      const fill = new Graphics().rect(0, 0, W, Math.max(0, bg.y) + 2).fill(parseInt(top.slice(1), 16));
+      this.layerBg.addChild(fill, bg);
+    }
     // 横長の画面で、はみ出した飾りが見えないように切りとる
     const m = new Graphics().rect(0, 0, W, this.H).fill(0xffffff);
     this.layerBg.addChild(m);
     this.layerBg.mask = m;
   }
 
-  // ---------- 玉のスロット（右下。タップで切りかえ） ----------
+  /** パチンコの木・袋・ゴムの画像を置く。ゴムの付け根（先端）の位置はここで決める。 */
+  private setupSling(): void {
+    const { x, y } = this.s.sling;
+    this.slingTips = { lx: x - 24, rx: x + 24, ty: y - 14 };
+    const wt = art('sling');
+    if (wt) {
+      this.slingWood.texture = wt;
+      this.slingWood.anchor.set(0.5, 0.5);
+      this.slingWood.scale.set(SLING_H / wt.height);
+      this.slingWood.position.set(x, y + SLING_DY0);
+    }
+    const pt = art('pouch');
+    if (pt) {
+      this.pouchSpr.texture = pt;
+      this.pouchSpr.anchor.set(0.5);
+      this.pouchSpr.scale.set(34 / Math.max(pt.width, pt.height));
+    }
+    const bt = art('band');
+    for (const b of [this.bandBack, this.bandFront]) {
+      if (bt) b.texture = bt;
+      b.anchor.set(0, 0.5);
+    }
+  }
+
+  private placeBand(b: Sprite, x0: number, y0: number, x1: number, y1: number, thick: number): void {
+    b.position.set(x0, y0);
+    b.rotation = Math.atan2(y1 - y0, x1 - x0);
+    b.width = Math.hypot(x1 - x0, y1 - y0);
+    b.height = thick;
+  }
+
+  // ---------- 玉のスロット（左下。タップで切りかえ） ----------
   private slotPos(i: number): { x: number; y: number } {
-    const n = this.s.loadout.length;
-    return { x: W - 32 - (n - 1 - i) * 46, y: this.H - 64 };
+    return { x: 32 + i * 46, y: this.H - 64 };
   }
 
   /** タップした位置にいちばん近いスロット（半径 26 以内）。隣と重なるところでも近いほうを選ぶ。 */
@@ -534,7 +583,7 @@ export class Battle {
         }
         case 'kill': {
           this.puff(e.x, e.y, e.big ? 1.6 : 1);
-          this.burst(e.x, e.y, e.big ? 18 : 9, hex(ENEMY_COLOR[e.kind]), 190, 0.6, this.starTex);
+          this.burst(e.x, e.y, e.big ? 18 : 9, parseInt(ENEMY_COLOR[e.kind].slice(1), 16), 190, 0.6, this.starTex);
           this.spawnCoins(e.x, e.y, e.gold);
           sfx.kill(e.big);
           haptic(e.big ? 'heavy' : 'medium');
@@ -642,8 +691,7 @@ export class Battle {
       bseen.add(b.id);
       let g = this.bviews.get(b.id);
       if (!g) {
-        g = new Graphics();
-        drawBall(g, b.kind, BALL_R);
+        g = artSprite(b.kind, BALL_R * 2.2);
         this.bviews.set(b.id, g);
         this.layerB.addChild(g);
         this.trailPts.set(b.id, []);
@@ -700,34 +748,27 @@ export class Battle {
     const { lx, rx, ty } = this.slingTips;
     const px = sl.x + pm.x;
     const py = sl.y + pm.y;
-    // ゴム（引くほど細く・赤く）
-    const bandCol = mixN(0xc8553d, 0xe8806a, p01);
-    const bw = Math.max(3, 6.5 - p01 * 3.2);
-    const band = (g: Graphics, x0: number, x1: number) => {
-      g.moveTo(x0, ty).lineTo(x1, py).stroke({ width: bw + 2.4, color: INK, cap: 'round' });
-      g.moveTo(x0, ty).lineTo(x1, py).stroke({ width: bw, color: bandCol, cap: 'round' });
-    };
-    const gb = this.slingBack;
-    gb.clear();
-    band(gb, lx, px - 6);
+    // ゴム（引くほど細く。画像を 2 点のあいだに伸ばす）
+    const bw = Math.max(4, 8.5 - p01 * 4);
+    this.placeBand(this.bandBack, lx, ty, px - 6, py, bw);
+    this.placeBand(this.bandFront, rx, ty, px + 6, py, bw);
     const g = this.sling;
     g.clear();
     // 袋と玉
     const ready = canFire(s);
-    g.ellipse(px, py + 2, 14, 9.5).fill(0x8a5a32).stroke({ width: 2, color: INK });
-    g.moveTo(px - 8, py + 2).lineTo(px + 8, py + 2).stroke({ width: 1, color: 0xd9b48a, alpha: 0.8 });
+    this.pouchSpr.position.set(px, py + 2);
     if (!s.done) {
       const kind = nextBallKind(s);
       // 装てん中は玉が小さく、だんだん大きくなる
       const t = ready ? 1 : 1 - s.reloadT / Math.max(0.05, s.stats.reload);
       const r = BALL_R * (ready ? 1 : 0.35 + 0.5 * t);
-      this.pouchBall.clear();
-      drawBall(this.pouchBall, kind, r);
+      const bt = art(kind);
+      if (bt) this.pouchBall.texture = bt;
+      this.pouchBall.scale.set((r * 2.2) / Math.max(bt?.width ?? 1, bt?.height ?? 1));
       this.pouchBall.position.set(px, py - 3);
       this.pouchBall.alpha = ready ? 1 : 0.55;
       this.pouchBall.visible = true;
     } else this.pouchBall.visible = false;
-    band(g, rx, px + 6);
     // 引く強さの輪（袋のまわり）
     if (this.pulling && len >= TAP_SLOP) {
       g.circle(px, py, 24).stroke({ width: 5, color: INK, alpha: 0.25 });
@@ -795,8 +836,8 @@ export class Battle {
     const h = this.hud;
     h.clear();
     const hy = this.H - 26;
-    const x0 = 116;
-    const wBar = W - x0 - 14;
+    const x0 = 40; // 左端のハートの右から、右下の猫の手前まで
+    const wBar = 222;
     const ratio = Math.max(0, s.baseHp / s.baseMax);
     // 紙のラベル
     h.roundRect(x0, hy, wBar, 14, 7).fill(0xfff8e7).stroke({ width: 2, color: INK });
@@ -811,13 +852,15 @@ export class Battle {
       h.roundRect(x0 - 3, hy - 3, wBar + 6, 20, 10).stroke({ width: 3, color: 0xe0525e, alpha: Math.max(0, al) });
     }
     // ハート
-    const hx = x0 - 2;
     const hcy = hy + 7;
     const beat = this.hurtT > 0 ? 1 + this.hurtT * 0.4 : 1;
-    h.circle(hx - 4 * beat, hcy - 2 * beat, 4.6 * beat).fill(0xe0525e);
-    h.circle(hx + 4 * beat, hcy - 2 * beat, 4.6 * beat).fill(0xe0525e);
-    h.poly([hx - 8.6 * beat, hcy - 0.5 * beat, hx + 8.6 * beat, hcy - 0.5 * beat, hx, hcy + 9 * beat]).fill(0xe0525e);
-    h.circle(hx - 5 * beat, hcy - 3.5 * beat, 1.5).fill({ color: 0xffffff, alpha: 0.7 });
+    if (!this.heartSpr) {
+      this.heartSpr = artSprite('heart', 26);
+      this.layerTop.addChild(this.heartSpr);
+    }
+    const ht = this.heartSpr.texture;
+    this.heartSpr.scale.set(((26 * beat) / Math.max(ht.width, ht.height)) || 0);
+    this.heartSpr.position.set(x0 - 14, hcy);
     const hpStr = `${s.baseHp}/${s.baseMax}`;
     if (this.hpText.text !== hpStr) this.hpText.text = hpStr;
     this.hpText.position.set(x0 + wBar / 2, hy + 7);
@@ -837,13 +880,14 @@ export class Battle {
       if (on) h.circle(c.x, c.y, 24.5).stroke({ width: 3, color: 0xf6c94c });
       this.slotBalls[i].visible = true;
       this.slotBalls[i].position.set(c.x, c.y);
-      this.slotBalls[i].scale.set(on ? 1.75 : 1.3);
+      const sbt = this.slotBalls[i].texture;
+      this.slotBalls[i].scale.set(((on ? 36 : 28) / Math.max(sbt.width, sbt.height)) || 0);
       this.slotBalls[i].alpha = on ? 1 : 0.8;
     }
-    const last = this.slotPos(s.loadout.length - 1);
+    const last = this.slotPos(0);
     const name = BALL_INFO[nextBallKind(s)].name;
     if (this.ballName.text !== name) this.ballName.text = name;
-    this.ballName.position.set(W - 8, last.y - 27);
+    this.ballName.position.set(8, last.y - 27);
     // ボス登場の文字
     if (this.bannerT > 0) {
       this.bannerT -= dt;

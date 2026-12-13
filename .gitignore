@@ -4,3 +4,4 @@ dist-app
 .claude
 *.tmp.*
 .env.app.local
+art-src/

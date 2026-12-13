@@ -4,6 +4,7 @@ import type { BallKind, StageDef, Stats } from '../core/sim';
 import { WORLD_NAMES } from '../core/stages';
 import { Battle, type BattleResult, type Hud } from './battle';
 import { sfx } from './audio';
+import { Art } from './ArtImg';
 
 interface Props {
   stage: StageDef;
@@ -57,7 +58,7 @@ export function BattleScreen({ stage, stats, loadout, onEnd, onQuit }: Props) {
       <div className="field" ref={host} />
       <div className="hud-top">
         <button className="icon-btn" onClick={() => pause(true)} aria-label="一時停止">
-          ❚❚
+          <Art n="pause" />
         </button>
         <div className="wave">
           <div className="wave-name">
@@ -69,7 +70,7 @@ export function BattleScreen({ stage, stats, loadout, onEnd, onQuit }: Props) {
           </div>
         </div>
         <div className="gold">
-          <span className="coin" />
+          <Art n="coin" className="coin" />
           <span ref={goldEl}>0</span>
         </div>
       </div>

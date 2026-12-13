@@ -6,6 +6,9 @@ import { BALL_INFO, BALL_ORDER } from '../core/stages';
 import { UPS, cost, type UpDef } from '../core/upgrades';
 import { haptic, sfx } from './audio';
 import { fmt, useCount } from './count';
+import { Art } from './ArtImg';
+
+const ICON: Record<string, string> = { power: 'paw', speed: 'ic-speed', reload: 'ic-reload', multi: 'ic-multi', aim: 'ic-aim', baseHp: 'house', gold: 'coin' };
 
 interface Props {
   save: Save;
@@ -16,37 +19,18 @@ interface Props {
 function Preview({ save }: { save: Save }) {
   const l = save.levels;
   const n = 1 + l.multi;
-  const band = 3 + l.speed * 0.5;
   const glow = l.power / 18;
+  const kind = save.loadout[0] ?? 'yarn';
   return (
-    <svg viewBox="0 0 320 150" className="preview" aria-hidden>
-      <defs>
-        <radialGradient id="gl" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#f6c94c" stopOpacity={0.35 + glow * 0.5} />
-          <stop offset="100%" stopColor="#f6c94c" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <circle cx="160" cy="76" r={46 + glow * 26} fill="url(#gl)" />
-      <line x1="160" y1="140" x2="160" y2="104" stroke="#4a3228" strokeWidth="15" strokeLinecap="round" />
-      <line x1="160" y1="108" x2="128" y2="84" stroke="#4a3228" strokeWidth="13" strokeLinecap="round" />
-      <line x1="160" y1="108" x2="192" y2="84" stroke="#4a3228" strokeWidth="13" strokeLinecap="round" />
-      <line x1="160" y1="140" x2="160" y2="104" stroke="#a8723d" strokeWidth="11" strokeLinecap="round" />
-      <line x1="160" y1="108" x2="128" y2="84" stroke="#a8723d" strokeWidth="9" strokeLinecap="round" />
-      <line x1="160" y1="108" x2="192" y2="84" stroke="#a8723d" strokeWidth="9" strokeLinecap="round" />
-      <line x1="128" y1="84" x2="160" y2="124" stroke="#c8553d" strokeWidth={band} strokeLinecap="round" />
-      <line x1="192" y1="84" x2="160" y2="124" stroke="#c8553d" strokeWidth={band} strokeLinecap="round" />
-      <ellipse cx="160" cy="125" rx="13" ry="9" fill="#8a5a32" stroke="#4a3228" strokeWidth="2" />
+    <div className="preview" aria-hidden>
+      <div className="pv-glow" style={{ opacity: 0.35 + glow * 0.5, transform: `scale(${1 + glow * 0.5})` }} />
+      <Art n="sling" className="pv-sling" />
+      <Art n="pouch" className="pv-pouch" />
       {Array.from({ length: n }, (_, i) => {
-        const a = ((i - (n - 1) / 2) * 12 * Math.PI) / 180;
-        const d = 44 + l.speed * 2;
-        return (
-          <g key={i}>
-            <line x1="160" y1="118" x2={160 + Math.sin(a) * d} y2={118 - Math.cos(a) * d} stroke="#4a3228" strokeOpacity="0.7" strokeDasharray="2 7" strokeWidth="3" strokeLinecap="round" />
-            <circle cx="160" cy="117" r="8" fill="#f59aae" stroke="#4a3228" strokeWidth="2" />
-          </g>
-        );
+        const deg = (i - (n - 1) / 2) * 14;
+        return <Art key={i} n={kind} className="pv-ball" style={{ transform: `translate(-50%, 0) rotate(${deg}deg) translateY(${-(34 + l.speed * 3)}px)` }} />;
       })}
-    </svg>
+    </div>
   );
 }
 
@@ -97,6 +81,7 @@ function Card({ def, save, update }: { def: UpDef; save: Save; update: Props['up
 
   return (
     <motion.div className={'card' + (can ? ' can' : '')} layout>
+      <Art n={ICON[def.key]} className="card-ic" />
       <div className="card-main">
         <div className="card-name">
           {def.name} <small>{def.desc}</small>
@@ -147,11 +132,11 @@ export function Upgrade({ save, update, onBack }: Props) {
     <motion.div className="screen upgrade" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, pointerEvents: 'none' }}>
       <div className="bar">
         <button className="icon-btn" onClick={onBack} aria-label="もどる">
-          ‹
+          <Art n="back" />
         </button>
         <h2>パチンコをきたえる</h2>
         <div className="gold">
-          <span className="coin" />
+          <Art n="coin" className="coin" />
           {fmt(gold)}
         </div>
       </div>
@@ -161,7 +146,7 @@ export function Upgrade({ save, update, onBack }: Props) {
         <div className="slots">
           {save.loadout.map((k, i) => (
             <button key={i} className={'slot' + (i === slot ? ' on' : '')} onClick={() => setSlot(i)}>
-              <i style={{ background: BALL_INFO[k].color }} />
+              <Art n={k} className="ball-ic" />
               <span>{BALL_INFO[k].name}</span>
             </button>
           ))}
@@ -172,7 +157,7 @@ export function Upgrade({ save, update, onBack }: Props) {
             const info = BALL_INFO[k];
             return (
               <button key={k} className={'ball' + (own ? '' : ' locked')} onClick={() => (own ? assign(k) : buyBall(k))}>
-                <i style={{ background: info.color }} />
+                <Art n={k} className="ball-ic" />
                 <b>{info.name}</b>
                 <small>{info.desc}</small>
                 <em>{own ? 'えらぶ' : `¥${fmt(info.price)}`}</em>

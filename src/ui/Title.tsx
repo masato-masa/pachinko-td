@@ -5,6 +5,7 @@ import { BANNER_H } from '../native/ads';
 import { isNativeApp } from '../native/platform';
 import { openPrivacy } from './privacy';
 import { testMode } from '../core/testmode';
+import { Art } from './ArtImg';
 
 interface Props {
   save: Save;
@@ -19,7 +20,7 @@ export function Title({ save, onPlay, onUpgrade, onSettings }: Props) {
   const base = import.meta.env.BASE_URL;
   const total = save.stars.filter((s) => s > 0).length;
   return (
-    <motion.div className="screen title" style={{ paddingBottom: isNativeApp ? BANNER_H + 16 : 16 }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, pointerEvents: 'none' }}>
+    <motion.div className="screen title" style={{ paddingBottom: isNativeApp ? BANNER_H + 16 : 16, backgroundImage: `url(${base}art/bg0.jpg)` }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, pointerEvents: 'none' }}>
       {testMode && <div className="test-badge">テスト用モード（玉・ステージぜんぶ解放）</div>}
       <div className="title-logo">
         <motion.img src={`${import.meta.env.BASE_URL}cats/normal.png`} alt="" className="title-cat" animate={{ y: [0, -8, 0] }} transition={{ repeat: Infinity, duration: 2.4, ease: 'easeInOut' }} />
@@ -32,7 +33,12 @@ export function Title({ save, onPlay, onUpgrade, onSettings }: Props) {
       </div>
       <div className="title-menu">
         <motion.button className="btn big" whileTap={{ scale: 0.95 }} onClick={onPlay}>
-          あそぶ {total > 0 && <small>★{save.stars.reduce((a, b) => a + b, 0)}</small>}
+          あそぶ {total > 0 && (
+            <small>
+              <Art n="star" className="st-inline" />
+              {save.stars.reduce((a, b) => a + b, 0)}
+            </small>
+          )}
         </motion.button>
         <motion.button className="btn" whileTap={{ scale: 0.95 }} onClick={onUpgrade}>
           パチンコをきたえる
