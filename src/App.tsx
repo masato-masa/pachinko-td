@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { fresh, load, persist, type Save } from './core/save';
 import { STAGES, stageDef } from './core/stages';
 import { statsOf } from './core/upgrades';
-import { prefs, sfx, unlockAudio } from './ui/audio';
+import { applySoundPrefs, prefs, sfx, unlockAudio } from './ui/audio';
 import { hideBanner, maybeInterstitial, showBanner, startAds } from './native/ads';
 import { Title } from './ui/Title';
 import { StageSelect } from './ui/StageSelect';
@@ -23,6 +23,7 @@ export function App() {
     void load().then((s) => {
       saveRef.current = s;
       Object.assign(prefs, s.settings);
+      applySoundPrefs();
       setSave(s);
     });
     void startAds();
@@ -32,14 +33,20 @@ export function App() {
     const n = fn(saveRef.current);
     saveRef.current = n;
     Object.assign(prefs, n.settings);
+    applySoundPrefs();
     persist(n);
     setSave(n);
   }, []);
 
+  // 音の解除。iOS Safari・Android Chrome はタッチの pointerdown を「操作」と数えないので、
+  // touchend / pointerup / click / keydown のどれかで解除する（鳴り始めるまで毎回試す。軽い処理）
   useEffect(() => {
+    const evs = ['touchend', 'pointerup', 'click', 'keydown'] as const;
     const f = () => unlockAudio();
-    window.addEventListener('pointerdown', f, { once: true });
-    return () => window.removeEventListener('pointerdown', f);
+    for (const e of evs) window.addEventListener(e, f, true);
+    return () => {
+      for (const e of evs) window.removeEventListener(e, f, true);
+    };
   }, []);
 
   // バナーはタイトル画面だけ

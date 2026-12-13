@@ -68,7 +68,6 @@ interface EView {
   bar: Graphics;
   ring: Graphics;
   warn: Graphics;
-  flash: Sprite;
   sq: number;
   hp: number;
   ph: number; // ゆらゆらの位相
@@ -97,10 +96,6 @@ function makeEnemyView(e: Enemy): EView {
   const c = new Container();
   const r = e.r;
   const body = artSprite(e.kind, r * 2.16);
-  const flash = artSprite(e.kind, r * 2.16);
-  flash.tint = 0xffffff;
-  flash.blendMode = 'add';
-  flash.alpha = 0;
   // ねらっている敵の目じるし（点線の輪）
   const ring = new Graphics();
   for (const [w, col] of [
@@ -118,8 +113,8 @@ function makeEnemyView(e: Enemy): EView {
   const warn = new Graphics().circle(0, 0, r + 5).stroke({ width: 4, color: 0xe0525e, alpha: 0.95 });
   warn.visible = false;
   const bar = new Graphics();
-  c.addChild(warn, body, flash, ring, bar);
-  return { c, body, bar, ring, warn, flash, sq: 0, hp: e.hp, ph: (e.id * 1.7) % 6.28 };
+  c.addChild(warn, body, ring, bar);
+  return { c, body, bar, ring, warn, sq: 0, hp: e.hp, ph: (e.id * 1.7) % 6.28 };
 }
 
 const SLING_H = 70; // パチンコの木の画像の高さ（論理 px）
@@ -170,6 +165,7 @@ export class Battle {
   destroyed = false;
   ended = false;
   endT = 0;
+  private ownTex: Texture[] = [];
   hudT = 0;
   // 入力
   pulling = false;
@@ -236,6 +232,9 @@ export class Battle {
     this.dot = app.renderer.generateTexture(dg);
     const sg = new Graphics().star(10, 10, 5, 10, 4.5).fill(0xffffff);
     this.starTex = app.renderer.generateTexture(sg);
+    this.ownTex.push(this.dot, this.starTex);
+    dg.destroy();
+    sg.destroy();
 
 
     await Promise.all([loadArt(), loadBgMeta()]);
@@ -488,15 +487,20 @@ export class Battle {
       }
       this.shoot(dx, dy, p01);
     };
+    // 着信や通知・ジェスチャーで指が取り上げられたときは撃たずに、引くのをやめる
+    const cancel = (e: PointerEvent) => {
+      if (!this.pulling || e.pointerId !== pid) return;
+      this.dropPull();
+    };
     cv.addEventListener('pointerdown', down);
     cv.addEventListener('pointermove', move);
     cv.addEventListener('pointerup', up);
-    cv.addEventListener('pointercancel', up);
+    cv.addEventListener('pointercancel', cancel);
     this.cleanup.push(() => {
       cv.removeEventListener('pointerdown', down);
       cv.removeEventListener('pointermove', move);
       cv.removeEventListener('pointerup', up);
-      cv.removeEventListener('pointercancel', up);
+      cv.removeEventListener('pointercancel', cancel);
     });
   }
 
@@ -665,8 +669,8 @@ export class Battle {
       v.sq = Math.max(0, v.sq - dt * 6);
       const breathe = Math.sin(performance.now() / 260 + v.ph) * 0.03;
       v.c.scale.set(1 + 0.16 * v.sq - breathe, 1 - 0.16 * v.sq + breathe);
-      v.flash.alpha = Math.max(0, e.flash / 0.12) * 0.7;
-      v.body.tint = e.slow > 0 ? 0xa8d8ff : 0xffffff;
+      // 当たった瞬間は赤みを帯びさせる（加算合成はスマホの WebGL で画面全体が白くなるので使わない）
+      v.body.tint = e.flash > 0 ? 0xff9a8a : e.slow > 0 ? 0xa8d8ff : 0xffffff;
       if (v.hp !== e.hp) {
         v.hp = e.hp;
         v.bar.clear();
@@ -1131,12 +1135,22 @@ export class Battle {
     }
   }
 
+  /** 引いている途中をなかったことにする（袋はゆるんで戻る）。 */
+  private dropPull(): void {
+    this.pulling = false;
+    this.slotTap = -1;
+    sfx.pullStop();
+    this.pouch.x = this.pull.x;
+    this.pouch.y = this.pull.y;
+    this.pouch.vx = this.pouch.vy = 0;
+    this.pull = { x: 0, y: 0 };
+  }
+
   setPaused(p: boolean): void {
     this.paused = p;
     if (p) {
-      this.pulling = false;
+      if (this.pulling) this.dropPull();
       this.queued = null;
-      sfx.pullStop();
     }
   }
 
@@ -1145,7 +1159,9 @@ export class Battle {
     sfx.pullStop();
     for (const f of this.cleanup) f();
     try {
-      this.app?.destroy(true, { children: true, texture: true });
+      // 画像のテクスチャは次の戦闘でも使い回す（Assets のキャッシュ）ので壊さない。この戦闘で作った分だけ壊す
+      this.app?.destroy(true, { children: true });
+      for (const t of this.ownTex) t.destroy(true);
     } catch {
       /* 無視 */
     }

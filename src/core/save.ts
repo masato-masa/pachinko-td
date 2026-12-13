@@ -14,7 +14,7 @@ export interface Save {
   balls: BallKind[]; // 持っている玉
   loadout: BallKind[]; // 3 スロット
   stars: number[]; // 面ごとの星（0 = 未クリア）。長さは STAGES
-  settings: { sound: boolean; haptics: boolean; shake: boolean };
+  settings: { sound: boolean; bgm: boolean; haptics: boolean; shake: boolean };
   clears: number; // 通算クリア数（広告の間隔用）
 }
 
@@ -28,7 +28,7 @@ export function fresh(): Save {
     balls: ['yarn'],
     loadout: ['yarn', 'yarn', 'yarn'],
     stars: new Array(50).fill(0),
-    settings: { sound: true, haptics: true, shake: true },
+    settings: { sound: true, bgm: true, haptics: true, shake: true },
     clears: 0,
   };
 }

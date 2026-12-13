@@ -42,6 +42,7 @@ export interface Enemy {
   flash: number; // 当たった直後の白点滅（描画用）
   healT: number;
   summonT: number;
+  grace: number; // 生まれた直後の、当たらない残り秒（分裂した子が親と同時に倒れないように）
 }
 
 export interface Ball {
@@ -172,12 +173,14 @@ function addEnemy(s: State, kind: EnemyKind, x: number, y: number, hpMul = 1): E
     flash: 0,
     healT: 2,
     summonT: 6,
+    grace: 0,
   };
   s.enemies.push(e);
   return e;
 }
 
 export const BASE_HP = 14;
+const SPAWN_GRACE = 0.25;
 export const GOLD_K = 0.2; // お金の全体の係数（バランス用）
 export const SPEED_K = 1.35; // 敵の速さの全体の係数
 
@@ -240,7 +243,7 @@ function ballDamage(s: State, b: Ball): number {
 }
 
 function damage(s: State, e: Enemy, dmg: number, x: number, y: number, ball: BallKind, front: boolean): void {
-  if (e.hp <= 0) return;
+  if (e.hp <= 0 || e.grace > 0) return;
   const d = Math.max(1, Math.round(dmg));
   e.hp -= d;
   e.flash = 0.12;
@@ -257,6 +260,7 @@ function kill(s: State, e: Enemy): void {
   if (e.kind === 'split') {
     for (const dx of [-12, 12]) {
       const m = addEnemy(s, 'mini', e.x + dx, e.y, 1);
+      m.grace = SPAWN_GRACE;
       s.total++;
       s.events.push({ t: 'spawn', x: m.x, y: m.y });
     }
@@ -322,7 +326,7 @@ function stepBall(s: State, b: Ball, h: number): void {
     s.events.push({ t: 'wall', x: b.x, y: 0 });
   }
   for (const e of s.enemies) {
-    if (e.hp <= 0) continue;
+    if (e.hp <= 0 || e.grace > 0) continue;
     const dx = b.x - e.x;
     const dy = b.y - e.y;
     const rr = r + e.r;
@@ -383,6 +387,7 @@ export function step(s: State, dtRaw: number): void {
     if (e.hp <= 0) continue;
     e.slow = Math.max(0, e.slow - dt);
     e.flash = Math.max(0, e.flash - dt);
+    e.grace = Math.max(0, e.grace - dt);
     e.y += e.speed * SPEED_K * (e.slow > 0 ? BALL_K.ice.slowMul : 1) * dt;
     if (e.kind === 'healer') {
       e.healT -= dt;
@@ -402,6 +407,7 @@ export function step(s: State, dtRaw: number): void {
         e.summonT = 7;
         for (const dx of [-26, 26]) {
           const m = addEnemy(s, 'mini', e.x + dx, e.y + e.r * 0.5);
+          m.grace = SPAWN_GRACE;
           s.total++;
           s.events.push({ t: 'spawn', x: m.x, y: m.y });
         }

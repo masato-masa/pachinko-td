@@ -45,6 +45,17 @@ export function BattleScreen({ stage, stats, loadout, onEnd, onQuit }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // アプリを裏に回した・画面を消したときは自動で一時停止する（戻ったら敵が進んでいた、を防ぐ）
+  useEffect(() => {
+    const onVis = () => {
+      if (!document.hidden || battle.current?.s.done) return;
+      setPaused(true);
+      battle.current?.setPaused(true);
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
+
   const pause = (p: boolean) => {
     sfx.click();
     setPaused(p);

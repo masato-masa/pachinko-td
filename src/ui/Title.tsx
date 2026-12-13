@@ -83,6 +83,7 @@ export function Title({ save, onPlay, onUpgrade, onSettings }: Props) {
             {(
               [
                 ['sound', 'おと'],
+                ['bgm', 'BGM'],
                 ['haptics', 'しんどう（アプリのみ）'],
                 ['shake', '画面のゆれ'],
               ] as const
