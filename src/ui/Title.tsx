@@ -38,6 +38,12 @@ export function Title({ save, onPlay, onUpgrade, onSettings }: Props) {
         <button className="btn ghost" onClick={() => setSheet(true)}>
           せってい
         </button>
+        {testMode && (
+          // テスト用モードだけ：Game Studios の作り方で作り直した別ゲーム（public/studio/）を開く
+          <motion.button className="btn studio-btn" whileTap={{ scale: 0.95 }} onClick={() => location.assign(`${import.meta.env.BASE_URL}studio/`)}>
+            スタジオ版をためす（テスト）
+          </motion.button>
+        )}
       </div>
       {sheet && (
         <div className="overlay" onClick={() => setSheet(false)}>
