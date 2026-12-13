@@ -17,7 +17,7 @@ export function BattleScreen({ stage, stats, loadout, onEnd, onQuit }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const goldEl = useRef<HTMLSpanElement>(null);
   const battle = useRef<Battle | null>(null);
-  const [hud, setHud] = useState<Hud>({ kills: 0, total: stage.spawns.length, baseHp: stats.baseHp, baseMax: stats.baseHp });
+  const [hud, setHud] = useState<Hud>({ kills: 0, total: stage.spawns.length, baseHp: stats.baseHp, baseMax: stats.baseHp, boss: null });
   const [paused, setPaused] = useState(false);
   const endRef = useRef(onEnd);
   endRef.current = onEnd;
@@ -73,6 +73,14 @@ export function BattleScreen({ stage, stats, loadout, onEnd, onQuit }: Props) {
           <span ref={goldEl}>0</span>
         </div>
       </div>
+      {hud.boss && (
+        <div className="boss-bar" aria-label="ボスの体力">
+          <span>ボス</span>
+          <div className="boss-gauge">
+            <i style={{ width: Math.max(0, (hud.boss.hp / hud.boss.max) * 100) + '%' }} />
+          </div>
+        </div>
+      )}
       {paused && (
         <div className="overlay">
           <motion.div className="sheet" initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>

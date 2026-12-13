@@ -19,6 +19,30 @@ function mulberry32(a: number): () => number {
   };
 }
 
+// ---- 敵の強さのカーブ（バランスの調整口。npm run sim で確かめる） ----
+export const HP_GROW = 1.105; // 1 面ごとの基本の伸び
+export const LATE_FROM = 24; // この面から後半の上乗せが始まる（強化が追いつきすぎるのを抑える）
+export const LATE_TO = 44; // ここで上乗せが最大になり、あとは増えない
+export const LATE_K = 1.3; // 後半の上乗せの強さ（最大で ×2.3）。お金はこの分を増やさない
+export const SAW = 0.12; // ワールドの最初の面をどれだけ弱くするか（ボスのあとにひと息つく）
+export const BOSS_HP = [12, 16, 20, 22, 22]; // ワールドごとのボスの体力（ふつう＝1 の倍率）
+
+/** ワールドの中のノコギリ（最初の面 1-SAW → ボス 1）。 */
+export function sawOf(index: number): number {
+  return 1 - SAW + (SAW * (index % PER_WORLD)) / (PER_WORLD - 1);
+}
+
+/** 後半の上乗せ（LATE_FROM〜LATE_TO でなめらかに 1 → 1+LATE_K）。 */
+export function lateOf(index: number): number {
+  const u = Math.min(1, Math.max(0, (index - LATE_FROM) / (LATE_TO - LATE_FROM)));
+  return 1 + LATE_K * u * u * (3 - 2 * u);
+}
+
+/** 面ごとの敵の体力の倍率。指数で伸びる基本 × 後半の上乗せ × ワールド内のノコギリ。 */
+export function hpScaleOf(index: number): number {
+  return Math.pow(HP_GROW, index) * lateOf(index) * sawOf(index);
+}
+
 /** レベル番号から決まる（同じ番号なら必ず同じ面）。 */
 export function stageDef(index: number): StageDef {
   const world = Math.floor(index / PER_WORLD);
@@ -46,7 +70,7 @@ export function stageDef(index: number): StageDef {
   }
   if (boss) spawns.push({ t: dur * 0.5, x: W / 2, kind: 'boss' });
   spawns.sort((a, b) => a.t - b.t);
-  return { index, world, no, hpScale: Math.pow(1.105, index), spawns, boss };
+  return { index, world, no, hpScale: hpScaleOf(index), spawns, boss, bossHp: boss ? BOSS_HP[world] : undefined, goldMul: 1 / (sawOf(index) * lateOf(index)) };
 }
 
 export const BALL_INFO: Record<BallKind, { name: string; desc: string; price: number; color: string }> = {
