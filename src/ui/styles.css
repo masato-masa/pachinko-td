@@ -677,3 +677,22 @@ button {
   white-space: nowrap;
   z-index: 5;
 }
+/* テスト用モードだけに出る「スタジオ版」ボタン（public/studio/ の別ゲームへ） */
+.btn.studio-btn {
+  background: linear-gradient(#2c6a62, #1d4b47);
+  color: #fff6e3;
+  border-color: #e2b453;
+  min-height: 46px;
+  font-size: 15px;
+}
+
+.btn.test-btn {
+  align-self: center;
+  width: auto;
+  min-height: 34px;
+  padding: 4px 18px;
+  font-size: 13px;
+  background: transparent;
+  border-style: dashed;
+  opacity: 0.75;
+}
