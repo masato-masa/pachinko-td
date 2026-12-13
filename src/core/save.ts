@@ -4,6 +4,8 @@ import { Preferences } from '@capacitor/preferences';
 import type { BallKind } from './sim';
 import { isNativeApp } from '../native/platform';
 import { ZERO_LEVELS, type Levels } from './upgrades';
+import { BALL_ORDER } from './stages';
+import { TEST_GOLD, TEST_LOADOUT, testMode } from './testmode';
 
 export interface Save {
   v: 1;
@@ -16,7 +18,7 @@ export interface Save {
   clears: number; // 通算クリア数（広告の間隔用）
 }
 
-const KEY = 'pachinko-td.save';
+const KEY = testMode ? 'pachinko-td.save.test' : 'pachinko-td.save';
 
 export function fresh(): Save {
   return {
@@ -31,7 +33,18 @@ export function fresh(): Save {
   };
 }
 
+/** テスト用モード: 玉をぜんぶ持たせ、お金を足す。玉が 1 種類しか入っていなければ切りかえを試せる並びにする。 */
+function applyTest(s: Save): Save {
+  if (!testMode) return s;
+  const lo = s.loadout.every((k) => k === s.loadout[0]) ? TEST_LOADOUT.slice() : s.loadout;
+  return { ...s, balls: BALL_ORDER.slice(), loadout: lo, gold: Math.max(s.gold, TEST_GOLD) };
+}
+
 export async function load(): Promise<Save> {
+  return applyTest(await loadRaw());
+}
+
+async function loadRaw(): Promise<Save> {
   try {
     const raw = isNativeApp ? (await Preferences.get({ key: KEY })).value : localStorage.getItem(KEY);
     if (!raw) return fresh();

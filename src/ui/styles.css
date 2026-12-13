@@ -554,3 +554,18 @@ button {
   position: fixed;
   inset: 0;
 }
+
+.test-badge {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #e63946;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  z-index: 5;
+}
