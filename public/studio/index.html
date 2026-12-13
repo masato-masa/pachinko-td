@@ -918,7 +918,7 @@ const scenes = {
       const best = JSON.parse(localStorage.getItem('hajiki.best') || '{"stars":0,"wave":0}');
       button(W / 2 - 110, 540, 220, 58, 'はじめる', start, { size: 24 });
       if (best.wave) text(best.stars ? `さいこう ★${best.stars}` : `さいこう なみ ${best.wave}`, W / 2, 616, 14, C.ink);
-      button(12, 20, 112, 40, '← もどる', () => { location.href = '../?test'; }, { size: 15, color: '#d8c4a8' });
+      button(12, 20, 112, 40, '← もどる', () => { const r = document.referrer; if (r && new URL(r).origin === location.origin && history.length > 1) history.back(); else location.href = '../'; }, { size: 15, color: '#d8c4a8' });
       drawMuteBtn(W - 54, 20);
       text('ひっぱって はなす／キー: ←→↑↓ と Space', W / 2, 296, 14, C.cream);
       text('スタジオ版テスト', W / 2, 40, 14, C.sub);

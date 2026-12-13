@@ -685,3 +685,14 @@ button {
   min-height: 46px;
   font-size: 15px;
 }
+
+.btn.test-btn {
+  align-self: center;
+  width: auto;
+  min-height: 34px;
+  padding: 4px 18px;
+  font-size: 13px;
+  background: transparent;
+  border-style: dashed;
+  opacity: 0.75;
+}

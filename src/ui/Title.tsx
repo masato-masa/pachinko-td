@@ -15,6 +15,8 @@ interface Props {
 
 export function Title({ save, onPlay, onUpgrade, onSettings }: Props) {
   const [sheet, setSheet] = useState(false);
+  const [testSheet, setTestSheet] = useState(false);
+  const base = import.meta.env.BASE_URL;
   const total = save.stars.filter((s) => s > 0).length;
   return (
     <motion.div className="screen title" style={{ paddingBottom: isNativeApp ? BANNER_H + 16 : 16 }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, pointerEvents: 'none' }}>
@@ -38,13 +40,36 @@ export function Title({ save, onPlay, onUpgrade, onSettings }: Props) {
         <button className="btn ghost" onClick={() => setSheet(true)}>
           せってい
         </button>
-        {testMode && (
-          // テスト用モードだけ：Game Studios の作り方で作り直した別ゲーム（public/studio/）を開く
-          <motion.button className="btn studio-btn" whileTap={{ scale: 0.95 }} onClick={() => location.assign(`${import.meta.env.BASE_URL}studio/`)}>
-            スタジオ版をためす（テスト）
-          </motion.button>
+        {!isNativeApp && (
+          // ブラウザ版だけ：テスト用メニュー（iPhone アプリには出さない）
+          <button className="btn test-btn" onClick={() => setTestSheet(true)}>
+            テスト用
+          </button>
         )}
       </div>
+      {testSheet && (
+        <div className="overlay" onClick={() => setTestSheet(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <h2>テスト用</h2>
+            {testMode ? (
+              <button className="btn" onClick={() => location.assign(base)}>
+                ふつうのモードにもどる
+              </button>
+            ) : (
+              <button className="btn" onClick={() => location.assign(`${base}?test`)}>
+                テスト用モード（ぜんぶ解放）
+              </button>
+            )}
+            {/* Game Studios の作り方で作り直した別ゲーム（public/studio/） */}
+            <button className="btn studio-btn" onClick={() => location.assign(`${base}studio/`)}>
+              スタジオ版をためす
+            </button>
+            <button className="btn ghost" onClick={() => setTestSheet(false)}>
+              とじる
+            </button>
+          </div>
+        </div>
+      )}
       {sheet && (
         <div className="overlay" onClick={() => setSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
