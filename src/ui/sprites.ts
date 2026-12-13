@@ -24,8 +24,8 @@ export async function loadArt(names: readonly string[] = ART_NAMES): Promise<voi
   );
 }
 
-/** 背景のリボンの位置（画像の高さの割合）と最上段の色。scripts/prep-bg.mjs が書く。 */
-export const bgMeta: { ribbon: number[]; top: string[] } = { ribbon: [], top: [] };
+/** 背景のリボンの位置（画像の高さの割合）と最上段の色、上の単色の帯の下端（割合）。scripts/prep-bg.mjs が書く。 */
+export const bgMeta: { ribbon: number[]; top: string[]; cut: number[] } = { ribbon: [], top: [], cut: [] };
 
 export async function loadBgMeta(): Promise<void> {
   try {
@@ -33,6 +33,7 @@ export async function loadBgMeta(): Promise<void> {
     const j = await r.json();
     bgMeta.ribbon = j.ribbon;
     bgMeta.top = j.top;
+    bgMeta.cut = j.cut ?? [];
   } catch {
     /* 無ければ既定の値 */
   }

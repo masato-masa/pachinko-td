@@ -333,17 +333,22 @@ export class Battle {
     const bgTex = art('bg' + world) ?? art('bg0');
     if (bgTex) {
       // 画像（幅 W）の赤いリボンを「おうちの線」(baseY) に合わせる。足りない上のぶんは、画像の最上段の色でうめる
+      const wi = bgTex === art('bg' + world) ? world : 0;
       const h = (bgTex.height / bgTex.width) * W;
-      const ribbon = bgMeta.ribbon[bgTex === art('bg' + world) ? world : 0] ?? 0.68;
-      const top = bgMeta.top[bgTex === art('bg' + world) ? world : 0] ?? '#cde9f6';
-      const bg = new Sprite(bgTex);
+      const ribbon = bgMeta.ribbon[wi] ?? 0.68;
+      const top = bgMeta.top[wi] ?? '#cde9f6';
+      // 画像のいちばん上に単色の帯があれば、帯の下から使う（帯と絵の境目が横線に見えるため）
+      const cutPx = Math.round((bgMeta.cut[wi] ?? 0) * bgTex.source.height);
+      const src = bgTex.source;
+      const body = cutPx > 0 ? new Texture({ source: src, frame: new Rectangle(0, cutPx, src.width, src.height - cutPx) }) : bgTex;
+      const bg = new Sprite(body);
       bg.width = W;
-      bg.height = h;
-      bg.y = this.s.baseY - ribbon * h;
+      bg.height = h * (1 - cutPx / src.height);
+      bg.y = this.s.baseY - ribbon * h + (cutPx / src.height) * h;
       // 上の空きは、画像のいちばん上の 1 行を縦に伸ばしてうめる（単色だと画像との境目に線が出る）
       const topH = Math.max(0, bg.y) + 2;
       const fill = new Graphics().rect(0, 0, W, topH).fill(parseInt(top.slice(1), 16));
-      const rowTex = new Texture({ source: bgTex.source, frame: new Rectangle(0, 1, bgTex.source.width, 1) });
+      const rowTex = new Texture({ source: src, frame: new Rectangle(0, cutPx + 1, src.width, 1) });
       const row = new Sprite(rowTex);
       row.width = W;
       row.height = topH;
