@@ -29,7 +29,8 @@ export const bgMeta: { ribbon: number[]; top: string[]; cut: number[] } = { ribb
 
 export async function loadBgMeta(): Promise<void> {
   try {
-    const r = await fetch(`${import.meta.env.BASE_URL}art/bg.json`);
+    // 公開先のキャッシュで古い値が返らないよう、毎回確かめる（小さいファイル）
+    const r = await fetch(`${import.meta.env.BASE_URL}art/bg.json`, { cache: 'no-cache' });
     const j = await r.json();
     bgMeta.ribbon = j.ribbon;
     bgMeta.top = j.top;
