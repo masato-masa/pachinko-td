@@ -367,9 +367,11 @@ function stepBall(s: State, b: Ball, h: number): void {
 
 /** 1 フレーム進める。dt は秒（0.05 まで）。 */
 export function step(s: State, dtRaw: number): void {
+  // 先に前のコマの出来事を消す。勝ち負けが決まったあとも消さないと、
+  // 画面側が最後のコマの「たおした」「おうちに来た」を毎コマ受け取り、コインや音が出つづける。
+  s.events.length = 0;
   if (s.done) return;
   const dt = Math.min(dtRaw, 0.05);
-  s.events.length = 0;
   s.t += dt;
   s.reloadT = Math.max(0, s.reloadT - dt);
 

@@ -21,12 +21,15 @@ import {
   type StageDef,
 } from '../core/sim';
 import { BALL_INFO } from '../core/stages';
-
-/** 端末で「視差効果を減らす」がオンなら、ゆれ・上下のゆらゆらをやめる */
-const REDUCED_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+import { testMode } from '../core/testmode';
 import { haptic, prefs, sfx } from './audio';
 import { BALL_ART, ENEMY_COLOR, INK } from './art';
 import { art, artSprite, bgMeta, loadArt, loadBgMeta } from './sprites';
+
+const COIN_SIZE = 15;
+
+/** 端末で「視差効果を減らす」がオンなら、ゆれ・上下のゆらゆらをやめる */
+const REDUCED_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export interface BattleResult {
   win: boolean;
@@ -189,6 +192,10 @@ export class Battle {
   hintText!: Text;
   /** 1-1 だけ：パチンコの上に出す「うちかた」。最初の1発でけす（遊びながら覚える） */
   guide: Text | null = null;
+  // テスト用モードのコマ送り
+  qaFreeze = false;
+  qaStep = 0;
+  qaSpeed = 1;
   guideT = 0;
   banner!: Text;
   bannerT = 0;
@@ -524,6 +531,7 @@ export class Battle {
     cv.addEventListener('pointermove', move);
     cv.addEventListener('pointerup', up);
     cv.addEventListener('pointercancel', cancel);
+    if (testMode) this.installQaKeys();
     this.cleanup.push(() => {
       cv.removeEventListener('pointerdown', down);
       cv.removeEventListener('pointermove', move);
@@ -544,17 +552,27 @@ export class Battle {
   }
 
   // ---------- 毎フレーム ----------
-  private frame(dt: number): void {
+  private frame(dtIn: number): void {
     if (this.destroyed) return;
-    if (!this.paused) {
-      if (this.stopT > 0) this.stopT -= dt;
-      else {
-        step(this.s, dt);
-        this.handleEvents(this.s.events);
-        if (this.queued && canFire(this.s)) {
-          const q = this.queued;
-          this.queued = null;
-          if (!this.pulling) this.shoot(q.dx, q.dy, q.p01);
+    // テスト用モードのコマ送り・スロー・早送り（docs/quality-bar.md の「動きの点検」で使う）
+    let dt = dtIn;
+    let runs = 1;
+    if (this.qaFreeze) {
+      dt = this.qaStep > 0 ? 1 / 60 : 0;
+      if (this.qaStep > 0) this.qaStep--;
+    } else if (this.qaSpeed < 1) dt *= this.qaSpeed;
+    else runs = this.qaSpeed;
+    if (!this.paused && dt > 0) {
+      for (let r = 0; r < runs; r++) {
+        if (this.stopT > 0) this.stopT -= dt;
+        else {
+          step(this.s, dt);
+          this.handleEvents(this.s.events);
+          if (this.queued && canFire(this.s)) {
+            const q = this.queued;
+            this.queued = null;
+            if (!this.pulling) this.shoot(q.dx, q.dy, q.p01);
+          }
         }
       }
     }
@@ -1097,6 +1115,8 @@ export class Battle {
     for (let i = 0; i < n; i++) {
       const s = new Sprite(this.coinTex);
       s.anchor.set(0.5);
+      // 画像は 256px。玉（直径 約18）より少し小さく見せる
+      s.scale.set(COIN_SIZE / Math.max(1, this.coinTex.width, this.coinTex.height));
       s.position.set(x, y);
       this.layerFx.addChild(s);
       this.coins.push({ s, x0: x + (Math.random() - 0.5) * 30, y0: y + (Math.random() - 0.5) * 20, delay: 0.12 + i * 0.05, t: 0, amount: i === n - 1 ? amount - per * (n - 1) : per });
@@ -1172,6 +1192,40 @@ export class Battle {
         }
       }
     }
+  }
+
+  /**
+   * テスト用モード（?test）だけのキー操作。動いている途中の画面を止めて見るためのもの。
+   * h: パチンコを引いたまま止める／もう一度で撃つ　f: 止める／動かす　.: 1コマ進める
+   * s: ふつう → 1/4 のスロー → 4倍速 → ふつう　k: 敵をぜんぶ残り体力1にする
+   */
+  private installQaKeys(): void {
+    const key = (e: KeyboardEvent) => {
+      const s = this.s;
+      if (e.key === 'h') {
+        if (!this.pulling) {
+          this.pulling = true;
+          this.startX = s.sling.x;
+          this.startY = s.sling.y;
+          this.pull = { x: -26, y: 112 };
+        } else {
+          const len = Math.hypot(this.pull.x, this.pull.y);
+          const dx = -this.pull.x / len;
+          const dy = -this.pull.y / len;
+          this.pulling = false;
+          this.pouch.x = this.pull.x;
+          this.pouch.y = this.pull.y;
+          this.pull = { x: 0, y: 0 };
+          sfx.pullStop();
+          if (canFire(s)) this.shoot(dx, dy, Math.min(1, len / MAX_PULL));
+        }
+      } else if (e.key === 'f') this.qaFreeze = !this.qaFreeze;
+      else if (e.key === '.') this.qaStep++;
+      else if (e.key === 's') this.qaSpeed = this.qaSpeed === 1 ? 0.25 : this.qaSpeed < 1 ? 4 : 1;
+      else if (e.key === 'k') for (const en of s.enemies) en.hp = Math.min(en.hp, 1);
+    };
+    window.addEventListener('keydown', key);
+    this.cleanup.push(() => window.removeEventListener('keydown', key));
   }
 
   /** 引いている途中をなかったことにする（袋はゆるんで戻る）。 */
