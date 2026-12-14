@@ -111,11 +111,15 @@ function Card({ def, save, update }: { def: UpDef; save: Save; update: Props['up
 export function Upgrade({ save, update, onBack }: Props) {
   const gold = useCount(save.gold, 500);
   const [slot, setSlot] = useState(0);
+  const [tab, setTab] = useState<'power' | 'balls'>('power');
   const assign = (k: BallKind) => {
     if (!save.balls.includes(k)) return;
     sfx.click();
     update((s) => {
       const lo = s.loadout.slice();
+      // ほかのスロットに同じ玉があれば入れかえる（同じ玉が 2 つ並ぶと、戦闘ではスロットが減るだけになる）
+      const j = lo.indexOf(k);
+      if (j >= 0 && j !== slot) lo[j] = lo[slot];
       lo[slot] = k;
       return { ...s, loadout: lo };
     });
@@ -123,10 +127,18 @@ export function Upgrade({ save, update, onBack }: Props) {
   };
   const buyBall = (k: BallKind) => {
     const p = BALL_INFO[k].price;
+    if (save.balls.includes(k)) return;
     if (save.gold < p) return sfx.denied();
     sfx.buy();
     haptic('success');
-    update((s) => ({ ...s, gold: s.gold - p, balls: [...s.balls, k] }));
+    // 買った玉はすぐ戦闘にもっていく（買っても「えらぶ」を押すまで使えず、買ったのに出ない、になっていた）。
+    // 同じ玉が重なっているスロットがあればそこへ、なければ今えらんでいるスロットへ
+    update((s) => {
+      const lo = s.loadout.slice();
+      const dup = lo.findIndex((x, i) => lo.indexOf(x) !== i);
+      lo[dup >= 0 ? dup : slot] = k;
+      return { ...s, gold: s.gold - p, balls: [...s.balls, k], loadout: lo };
+    });
   };
   return (
     <motion.div className="screen upgrade" initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, pointerEvents: 'none' }}>
@@ -140,37 +152,50 @@ export function Upgrade({ save, update, onBack }: Props) {
           {fmt(gold)}
         </div>
       </div>
-      <div className="scroll">
-        <Preview save={save} />
-        <h3>戦闘にもっていく玉（3つ・戦闘中にタップで切りかえ）</h3>
-        <div className="slots">
-          {save.loadout.map((k, i) => (
-            <button key={i} className={'slot' + (i === slot ? ' on' : '')} onClick={() => setSlot(i)}>
-              <Art n={k} className="ball-ic" />
-              <span>{BALL_INFO[k].name}</span>
-            </button>
-          ))}
-        </div>
-        <div className="balls">
-          {BALL_ORDER.map((k) => {
-            const own = save.balls.includes(k);
-            const info = BALL_INFO[k];
-            return (
-              <button key={k} className={'ball' + (own ? '' : ' locked')} onClick={() => (own ? assign(k) : buyBall(k))}>
-                <Art n={k} className="ball-ic" />
-                <b>{info.name}</b>
-                <small>{info.desc}</small>
-                <em>{own ? 'えらぶ' : `¥${fmt(info.price)}`}</em>
-              </button>
-            );
-          })}
-        </div>
-        <h3>つよさ</h3>
-        {UPS.map((d) => (
-          <Card key={d.key} def={d} save={save} update={update} />
-        ))}
-        <p className="note">お金がたりないときは、クリアしたステージをもう一度あそぶとかせげます（はんがく）。</p>
+      <div className="up-tabs">
+        <button className={'up-tab' + (tab === 'power' ? ' on' : '')} onClick={() => (sfx.click(), setTab('power'))}>
+          つよさ
+        </button>
+        <button className={'up-tab' + (tab === 'balls' ? ' on' : '')} onClick={() => (sfx.click(), setTab('balls'))}>
+          玉
+        </button>
       </div>
+      {/* 画面はスクロールさせない。つよさ と 玉 を切りかえて、どちらも 1 画面に収める */}
+      {tab === 'balls' ? (
+        <div className="up-page up-balls">
+          <Preview save={save} />
+          <h3>戦闘にもっていく玉（戦闘中にタップで切りかえ）</h3>
+          <div className="slots">
+            {save.loadout.map((k, i) => (
+              <button key={i} className={'slot' + (i === slot ? ' on' : '')} onClick={() => setSlot(i)}>
+                <Art n={k} className="ball-ic" />
+                <span>{BALL_INFO[k].name}</span>
+              </button>
+            ))}
+          </div>
+          <div className="balls">
+            {BALL_ORDER.map((k) => {
+              const own = save.balls.includes(k);
+              const info = BALL_INFO[k];
+              return (
+                <button key={k} className={'ball' + (own ? '' : ' locked')} onClick={() => (own ? assign(k) : buyBall(k))}>
+                  <Art n={k} className="ball-ic" />
+                  <b>{info.name}</b>
+                  <small>{info.desc}</small>
+                  <em>{own ? 'えらぶ' : `¥${fmt(info.price)}`}</em>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="up-page up-power">
+          {UPS.map((d) => (
+            <Card key={d.key} def={d} save={save} update={update} />
+          ))}
+          <p className="note">お金がたりないときは、クリアしたステージをもう一度あそぶとかせげます（はんがく）。</p>
+        </div>
+      )}
     </motion.div>
   );
 }

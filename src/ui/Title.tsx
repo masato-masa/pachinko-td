@@ -7,6 +7,9 @@ import { openPrivacy } from './privacy';
 import { testMode } from '../core/testmode';
 import { Art } from './ArtImg';
 
+/** ゲーム棚（ブラウザ版のゲームの一覧）。棚のホーム画面アプリから開いたときも戻れるように置く。 */
+const SHELF_URL = 'https://masato-masa.github.io/all-game/';
+
 interface Props {
   save: Save;
   onPlay: () => void;
@@ -47,10 +50,15 @@ export function Title({ save, onPlay, onUpgrade, onSettings }: Props) {
           せってい
         </button>
         {!isNativeApp && (
-          // ブラウザ版だけ：テスト用メニュー（iPhone アプリには出さない）
-          <button className="btn test-btn" onClick={() => setTestSheet(true)}>
-            テスト用
-          </button>
+          // ブラウザ版だけ：ゲーム棚へ戻る・テスト用メニュー（iPhone アプリには出さない）
+          <div className="title-sub">
+            <a className="btn test-btn shelf-btn" href={SHELF_URL}>
+              ← ゲーム棚へ
+            </a>
+            <button className="btn test-btn" onClick={() => setTestSheet(true)}>
+              テスト用
+            </button>
+          </div>
         )}
       </div>
       {testSheet && (

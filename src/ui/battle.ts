@@ -37,6 +37,8 @@ export interface BattleResult {
 export interface Hud {
   kills: number;
   total: number;
+  cleared: number; // 面の敵のうち、片づいた数（進み具合のバー用。分裂などの子は数えない）
+  waves: number; // 面の敵の数
   baseHp: number;
   baseMax: number;
   boss: { hp: number; max: number } | null; // ボスが出ている間だけ
@@ -492,7 +494,8 @@ export class Battle {
       this.pull = { x: 0, y: 0 };
       if (!canFire(this.s)) {
         // 装てんがもうすぐ終わるなら、その向き・強さで撃つ予約をする（離すのが少し早くても無駄にしない）
-        if (!this.s.done && this.s.reloadT <= FIRE_BUFFER) this.queued = { dx, dy, p01 };
+        if (this.s.done) return; // 戦闘が終わったあとに離しても、撃てない音は鳴らさない
+        if (this.s.reloadT <= FIRE_BUFFER) this.queued = { dx, dy, p01 };
         else sfx.denied();
         return;
       }
@@ -554,7 +557,8 @@ export class Battle {
       this.hudT = 0;
       this.pushHud(false);
     }
-    if (this.s.done && !this.ended) {
+    // 一時停止のあいだは結果画面へ進まない（勝った瞬間に止めても、つづけるを押すまで待つ）
+    if (this.s.done && !this.ended && !this.paused) {
       this.endT += dt;
       if (this.endT > (this.s.done === 'win' ? 1.6 : 1.3) && this.coins.length === 0) this.finish();
       else if (this.endT > 3) this.finish();
@@ -565,7 +569,7 @@ export class Battle {
     const s = this.s;
     void force;
     const b = s.enemies.find((e) => e.kind === 'boss');
-    this.o.onHud({ kills: s.kills, total: s.total, baseHp: s.baseHp, baseMax: s.baseMax, boss: b ? { hp: b.hp, max: b.maxHp } : null });
+    this.o.onHud({ kills: s.kills, total: s.total, cleared: s.cleared, waves: s.stage.spawns.length, baseHp: s.baseHp, baseMax: s.baseMax, boss: b ? { hp: b.hp, max: b.maxHp } : null });
   }
 
   private finish(): void {

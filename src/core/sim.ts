@@ -113,6 +113,7 @@ export interface State {
   kills: number;
   total: number;
   leaked: number;
+  cleared: number; // 面の敵（分裂・ボスが出した子を除く）のうち、たおした＋おうちに入った数（進み具合のバー用）
   done: null | 'win' | 'lose';
   stage: StageDef;
   stats: Stats;
@@ -145,10 +146,12 @@ export function create(stage: StageDef, stats: Stats, loadout: BallKind[], H: nu
     kills: 0,
     total: stage.spawns.length,
     leaked: 0,
+    cleared: 0,
     done: null,
     stage,
     stats,
-    loadout: loadout.length ? loadout : ['yarn'],
+    // 同じ玉が 2 つ以上のスロットに入っていても、戦闘では 1 つにまとめる（同じ玉どうしの切りかえは意味がない）
+    loadout: loadout.length ? [...new Set(loadout)] : ['yarn'],
     sel: 0,
     events: [],
     combo: 0,
@@ -256,6 +259,7 @@ function kill(s: State, e: Enemy): void {
   const gold = Math.max(1, Math.round(e.maxHp * e.reward * GOLD_K * s.stats.gold * (s.stage.goldMul ?? 1)));
   s.gold += gold;
   s.kills++;
+  if (e.kind !== 'mini') s.cleared++;
   s.events.push({ t: 'kill', x: e.x, y: e.y, kind: e.kind, r: e.r, gold, big: e.kind === 'boss' || e.kind === 'tough' });
   if (e.kind === 'split') {
     for (const dx of [-12, 12]) {
@@ -278,7 +282,7 @@ function hitEnemy(s: State, b: Ball, e: Enemy, nx: number, ny: number): void {
     let best: Enemy | null = null;
     let bd = BALL_K.bell.chainR ** 2;
     for (const o of s.enemies) {
-      if (o === e || o.hp <= 0) continue;
+      if (o === e || o.hp <= 0 || o.grace > 0) continue; // 生まれたばかりの子には響かない
       const d2 = (o.x - e.x) ** 2 + (o.y - e.y) ** 2;
       if (d2 < bd) {
         bd = d2;
@@ -440,6 +444,7 @@ export function step(s: State, dtRaw: number): void {
       const dmg = e.kind === 'boss' ? 5 : e.kind === 'tough' ? 2 : 1;
       s.baseHp -= dmg;
       s.leaked++;
+      if (e.kind !== 'mini') s.cleared++;
       e.hp = 0;
       s.events.push({ t: 'leak', x: e.x, y: s.baseY, dmg });
     }

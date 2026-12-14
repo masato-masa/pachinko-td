@@ -18,7 +18,7 @@ export function BattleScreen({ stage, stats, loadout, onEnd, onQuit }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const goldEl = useRef<HTMLSpanElement>(null);
   const battle = useRef<Battle | null>(null);
-  const [hud, setHud] = useState<Hud>({ kills: 0, total: stage.spawns.length, baseHp: stats.baseHp, baseMax: stats.baseHp, boss: null });
+  const [hud, setHud] = useState<Hud>({ kills: 0, total: stage.spawns.length, cleared: 0, waves: stage.spawns.length, baseHp: stats.baseHp, baseMax: stats.baseHp, boss: null });
   const [paused, setPaused] = useState(false);
   const endRef = useRef(onEnd);
   endRef.current = onEnd;
@@ -62,7 +62,9 @@ export function BattleScreen({ stage, stats, loadout, onEnd, onQuit }: Props) {
     battle.current?.setPaused(p);
   };
 
-  const pct = hud.total ? Math.min(100, (hud.kills / hud.total) * 100) : 0;
+  // 進み具合: たおした敵だけでなく、おうちに入った敵も「片づいた」と数える（入られるとバーが止まったままになっていた）。
+  // 分裂やボスが出す子は数えない（子が出るたびにバーが戻っていた）
+  const pct = hud.waves ? Math.min(100, (hud.cleared / hud.waves) * 100) : 0;
 
   return (
     <motion.div className="screen battle" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, pointerEvents: 'none' }} transition={{ duration: 0.25 }}>

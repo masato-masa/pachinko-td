@@ -181,6 +181,7 @@ img.coin {
   justify-content: space-between;
   align-items: center;
   max-width: none;
+  overflow: hidden;
   background-color: #a2e2fd; /* 背景の画像は Title.tsx から（ChatGPT の絵） */
   background-size: cover;
   background-position: center bottom;
@@ -239,6 +240,26 @@ img.coin {
   flex-direction: column;
   gap: 12px;
   margin-bottom: 4vh;
+}
+.title-sub {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+.btn.shelf-btn {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  color: var(--ink);
+  border-style: solid;
+  opacity: 0.9;
+  background: rgba(255, 248, 231, 0.75);
+}
+/* 横長の画面（PC）では、縦長の背景の絵が横に引きのばされて木の板ばかりになるので、絵の縦横比の幅にして真ん中に置く */
+@media (min-aspect-ratio: 2/3) {
+  .title {
+    max-width: calc(100vh * 2 / 3);
+  }
 }
 
 /* 一覧 */
@@ -321,8 +342,9 @@ img.coin {
 }
 .hud-top {
   position: absolute;
-  left: 12px;
-  right: 12px;
+  /* 戦闘の場（幅 360・高さ 560 以上の比）の中に収める。PC の横長の画面で、ボタンやお金が場から離れて端に行かないように */
+  left: max(12px, calc(50% - 32.143vh + 12px));
+  right: max(12px, calc(50% - 32.143vh + 12px));
   top: calc(env(safe-area-inset-top) + 8px);
   display: flex;
   align-items: center;
@@ -361,8 +383,8 @@ img.coin {
 
 .boss-bar {
   position: absolute;
-  left: 66px;
-  right: 12px;
+  left: max(66px, calc(50% - 32.143vh + 66px));
+  right: max(12px, calc(50% - 32.143vh + 12px));
   top: calc(env(safe-area-inset-top) + 58px);
   display: flex;
   align-items: center;
@@ -441,25 +463,70 @@ img.coin {
   background-size: 7px 7px, auto;
 }
 .upgrade > .bar,
-.upgrade > .scroll {
+.upgrade > .up-tabs,
+.upgrade > .up-page {
   width: 100%;
   max-width: 488px;
   margin-left: auto;
   margin-right: auto;
 }
-.scroll {
-  flex: 1;
-  overflow-y: auto;
-  padding-bottom: 20px;
-  -webkit-overflow-scrolling: touch;
+/* 強化画面はスクロールさせない。つよさ／玉 のタブで分けて、どちらも 1 画面に収める */
+.up-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+  flex: none;
 }
-.scroll h3 {
-  margin: 14px 0 8px;
+.up-tab {
+  flex: 1;
+  height: 40px;
+  border-radius: 14px 17px 13px 18px;
+  border: 2px solid rgba(74, 50, 40, 0.4);
+  background: rgba(255, 248, 231, 0.6);
+  font-weight: 900;
+  font-size: 15px;
+}
+.up-tab.on {
+  border: 3px solid var(--ink);
+  background: linear-gradient(#fbe08a, var(--sun));
+  box-shadow: var(--shadow);
+}
+.up-page {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.up-page h3 {
+  margin: 10px 0 8px;
   font-size: 14px;
+  flex: none;
+}
+.up-power {
+  gap: 6px;
+}
+.up-power .card {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: 96px;
+  margin-top: 0;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.up-power .note {
+  flex: none;
+  margin: 2px 0 0;
+}
+.up-balls .slots,
+.up-balls .balls {
+  flex: none;
 }
 .preview {
   position: relative;
   width: 100%;
+  flex: 0 1 150px;
+  min-height: 0;
   height: 150px;
   overflow: hidden;
   background: radial-gradient(#fff8e7, #f6e7c4);
@@ -646,6 +713,31 @@ img.coin {
   font-size: 12px;
   opacity: 0.7;
   text-align: center;
+}
+/* 低い画面（iPhone SE など）では、強化のカードを詰める */
+@media (max-height: 700px) {
+  .up-power .card-name small,
+  .up-power .note {
+    display: none;
+  }
+  .up-power .pips {
+    margin: 2px 0;
+  }
+  .up-power .buy {
+    height: 42px;
+  }
+  .up-power .card-ic {
+    width: 32px;
+    height: 32px;
+  }
+  .ball {
+    padding: 6px 10px;
+  }
+}
+@media (max-height: 600px) {
+  .up-power .pips {
+    display: none;
+  }
 }
 
 /* 結果 */
