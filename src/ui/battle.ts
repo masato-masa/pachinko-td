@@ -829,7 +829,8 @@ export class Battle {
     if (this.pulling && len >= TAP_SLOP) {
       g.circle(px, py, 24).stroke({ width: 5, color: INK, alpha: 0.25 });
       const col = p01 >= 0.98 ? 0xf6c94c : 0xfff8e7;
-      g.arc(px, py, 24, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p01).stroke({ width: 3.5, color: col, cap: 'round' });
+      // arc の前に moveTo が要る（無いと画面の左上 (0,0) から線が引かれる）
+      g.moveTo(px, py - 24).arc(px, py, 24, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p01).stroke({ width: 3.5, color: col, cap: 'round' });
       if (this.atMax) {
         const pulse = 1 + Math.sin(performance.now() / 70) * 0.1;
         g.circle(px, py, 30 * pulse).stroke({ width: 2.5, color: 0xf6c94c, alpha: 0.9 });
@@ -838,7 +839,7 @@ export class Battle {
     // 再装填の輪（パチンコの根もと）
     if (!ready && !s.done) {
       const t = 1 - s.reloadT / Math.max(0.05, s.stats.reload);
-      g.arc(sl.x, sl.y + 6, 31, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * t).stroke({ width: 3, color: 0xfff8e7, alpha: 0.9, cap: 'round' });
+      g.moveTo(sl.x, sl.y + 6 - 31).arc(sl.x, sl.y + 6, 31, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * t).stroke({ width: 3, color: 0xfff8e7, alpha: 0.9, cap: 'round' });
     }
 
     // 指の位置の目じるし（どこから引いても分かるように: 押した点 → 今の指）
@@ -1136,6 +1137,7 @@ export class Battle {
       this.guideT += dt;
       const bob = REDUCED_MOTION ? 0 : Math.sin(this.guideT * 3) * 4;
       this.guide.position.set(this.s.sling.x, this.s.sling.y - 64 + bob);
+      this.guide.visible = !this.pulling; // 引いている間は狙いの点と重なるので消す
     }
     for (let i = this.parts.length - 1; i >= 0; i--) {
       const p = this.parts[i];
@@ -1198,6 +1200,7 @@ export class Battle {
    * テスト用モード（?test）だけのキー操作。動いている途中の画面を止めて見るためのもの。
    * h: パチンコを引いたまま止める／もう一度で撃つ　f: 止める／動かす　.: 1コマ進める
    * s: ふつう → 1/4 のスロー → 4倍速 → ふつう　k: 敵をぜんぶ残り体力1にする
+   * e: 残りの出現をとばして敵を1匹だけ残す（ボスがいればボス）。h は一番おうちに近い敵をねらう
    */
   private installQaKeys(): void {
     const key = (e: KeyboardEvent) => {
@@ -1207,7 +1210,12 @@ export class Battle {
           this.pulling = true;
           this.startX = s.sling.x;
           this.startY = s.sling.y;
-          this.pull = { x: -26, y: 112 };
+          // いちばんおうちに近い敵をねらう（いなければ少し右上）
+          const t = s.enemies.reduce<(typeof s.enemies)[number] | null>((a, en) => (!a || en.y > a.y ? en : a), null);
+          const ax = t ? t.x - s.sling.x : 26;
+          const ay = t ? t.y - s.sling.y : -112;
+          const al = Math.hypot(ax, ay) || 1;
+          this.pull = { x: (-ax / al) * 112, y: (-ay / al) * 112 };
         } else {
           const len = Math.hypot(this.pull.x, this.pull.y);
           const dx = -this.pull.x / len;
@@ -1223,6 +1231,12 @@ export class Battle {
       else if (e.key === '.') this.qaStep++;
       else if (e.key === 's') this.qaSpeed = this.qaSpeed === 1 ? 0.25 : this.qaSpeed < 1 ? 4 : 1;
       else if (e.key === 'k') for (const en of s.enemies) en.hp = Math.min(en.hp, 1);
+      else if (e.key === 'e') {
+        // 残りの出現をとばし、敵を 1 匹だけ残す（ボスがいればボス、いなければいちばん下の敵）
+        s.spawnIdx = s.stage.spawns.length;
+        const keep = s.enemies.find((en) => en.kind === 'boss') ?? s.enemies.reduce<(typeof s.enemies)[number] | null>((a, en) => (!a || en.y > a.y ? en : a), null);
+        s.enemies = keep ? [keep] : [];
+      }
     };
     window.addEventListener('keydown', key);
     this.cleanup.push(() => window.removeEventListener('keydown', key));
