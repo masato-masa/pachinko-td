@@ -12,6 +12,7 @@ import {
   preview,
   selectBall,
   step,
+  addEnemy,
   MIN_SPEED,
   type BallKind,
   type Enemy,
@@ -1236,10 +1237,15 @@ export class Battle {
       else if (e.key === 's') this.qaSpeed = this.qaSpeed === 1 ? 0.25 : this.qaSpeed < 1 ? 4 : 1;
       else if (e.key === 'k') for (const en of s.enemies) en.hp = Math.min(en.hp, 1);
       else if (e.key === 'e') {
-        // 残りの出現をとばし、敵を 1 匹だけ残す（ボスがいればボス、いなければいちばん下の敵）
+        // 残りの出現をとばし、敵を 1 匹だけ残す（ボスがいればボス、いなければいちばん下の敵）。
+        // ボスのステージでボスがまだ出ていなければ、ボスだけを今すぐ出す。
+        const bossLeft = s.stage.spawns.slice(s.spawnIdx).find((d) => d.kind === 'boss');
         s.spawnIdx = s.stage.spawns.length;
         const keep = s.enemies.find((en) => en.kind === 'boss') ?? s.enemies.reduce<(typeof s.enemies)[number] | null>((a, en) => (!a || en.y > a.y ? en : a), null);
-        s.enemies = keep ? [keep] : [];
+        if (bossLeft && keep?.kind !== 'boss') {
+          s.enemies = [];
+          addEnemy(s, 'boss', bossLeft.x, 60);
+        } else s.enemies = keep ? [keep] : [];
       }
     };
     window.addEventListener('keydown', key);

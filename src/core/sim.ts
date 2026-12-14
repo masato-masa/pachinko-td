@@ -158,7 +158,7 @@ export function create(stage: StageDef, stats: Stats, loadout: BallKind[], H: nu
   };
 }
 
-function addEnemy(s: State, kind: EnemyKind, x: number, y: number, hpMul = 1): Enemy {
+export function addEnemy(s: State, kind: EnemyKind, x: number, y: number, hpMul = 1): Enemy {
   const d = ENEMY[kind];
   if (kind === 'boss' && s.stage.bossHp) hpMul *= s.stage.bossHp / d.hp;
   const hp = Math.max(1, Math.round(BASE_HP * s.stage.hpScale * d.hp * hpMul));
