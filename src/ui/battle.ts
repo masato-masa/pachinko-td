@@ -38,7 +38,13 @@ export interface Hud {
   total: number;
   baseHp: number;
   baseMax: number;
+  boss: { hp: number; max: number } | null; // ボスが出ている間だけ
 }
+
+/** 発射の先行入力: 装てん中に離しても、残りがこの秒数以内なら装てんしだい撃つ。 */
+const FIRE_BUFFER = 0.25;
+/** おうちの線からこの距離まで来た敵に赤い輪を出す。 */
+const DANGER_DIST = 90;
 
 export interface BattleOpts {
   host: HTMLElement;
@@ -85,6 +91,7 @@ interface EView {
   body: Graphics;
   bar: Graphics;
   ring: Graphics;
+  warn: Graphics;
   flash: Graphics;
   sq: number;
   hp: number;
@@ -145,9 +152,12 @@ function makeEnemyView(e: Enemy): EView {
   flash.alpha = 0;
   const ring = new Graphics().circle(0, 0, r + 5).stroke({ width: 3, color: 0xffffff, alpha: 0.9 });
   ring.visible = false;
+  // おうちの線に近づいた敵の赤い輪（あぶない）
+  const warn = new Graphics().circle(0, 0, r + 4).stroke({ width: 3, color: 0xe63946, alpha: 0.95 });
+  warn.visible = false;
   const bar = new Graphics();
-  c.addChild(body, flash, ring, bar);
-  return { c, body, bar, ring, flash, sq: 0, hp: e.hp };
+  c.addChild(warn, body, flash, ring, bar);
+  return { c, body, bar, ring, warn, flash, sq: 0, hp: e.hp };
 }
 
 function drawBall(g: Graphics, kind: BallKind, r: number): void {
@@ -214,6 +224,13 @@ export class Battle {
   comboText!: Text;
   ballName!: Text;
   slotTap = -1; // 玉のスロットの上で押しはじめたとき、そのスロット
+  queued: { dx: number; dy: number; p01: number } | null = null; // 先行入力した発射
+  hpText!: Text;
+  hintText!: Text;
+  banner!: Text;
+  bannerT = 0;
+  hurtT = 0; // おうちが傷ついた直後（耐久バーを赤く光らせる）
+  bossSeen = false;
   shownGold = 0;
   pending = 0;
   private offX = 0;
@@ -295,6 +312,27 @@ export class Battle {
     });
     this.ballName.anchor.set(1, 1);
     this.layerTop.addChild(this.ballName);
+    this.hpText = new Text({
+      text: '',
+      style: { fontSize: 13, fontWeight: '900', fill: 0xffffff, stroke: { color: 0x3a2a20, width: 4 }, fontFamily: 'system-ui, sans-serif' },
+    });
+    this.hpText.anchor.set(1, 0.5);
+    this.layerTop.addChild(this.hpText);
+    this.hintText = new Text({
+      text: 'はなすと やめる',
+      style: { fontSize: 12, fontWeight: '900', fill: 0xffffff, stroke: { color: 0x3a2a20, width: 4 }, fontFamily: 'system-ui, sans-serif' },
+    });
+    this.hintText.anchor.set(0.5, 0);
+    this.hintText.visible = false;
+    this.layerTop.addChild(this.hintText);
+    this.banner = new Text({
+      text: '',
+      style: { fontSize: 34, fontWeight: '900', fill: 0xffffff, stroke: { color: 0xe63946, width: 7 }, fontFamily: 'system-ui, sans-serif' },
+    });
+    this.banner.anchor.set(0.5);
+    this.banner.position.set(W / 2, this.H * 0.22);
+    this.banner.alpha = 0;
+    this.layerTop.addChild(this.banner);
 
     this.bindInput(app.canvas);
     const onResize = () => this.resize();
@@ -345,12 +383,19 @@ export class Battle {
     return { x: W - 30 - (n - 1 - i) * 42, y: this.H - 52 };
   }
 
+  /** タップした位置にいちばん近いスロット（半径 24 以内）。隣と重なるところでも近いほうを選ぶ。 */
   private slotAt(x: number, y: number): number {
+    let best = -1;
+    let bd = 24 * 24;
     for (let i = 0; i < this.s.loadout.length; i++) {
       const c = this.slotPos(i);
-      if ((x - c.x) ** 2 + (y - c.y) ** 2 <= 22 * 22) return i;
+      const d2 = (x - c.x) ** 2 + (y - c.y) ** 2;
+      if (d2 <= bd) {
+        bd = d2;
+        best = i;
+      }
     }
-    return -1;
+    return best;
   }
 
   private pickSlot(i: number): void {
@@ -425,22 +470,20 @@ export class Battle {
         this.pull = { x: 0, y: 0 };
         return;
       }
-      if (!canFire(this.s)) {
-        sfx.denied();
-        this.pouch.x = this.pull.x;
-        this.pouch.y = this.pull.y;
-        this.pull = { x: 0, y: 0 };
-        return;
-      }
       const p01 = len / MAX_PULL;
-      fire(this.s, -this.pull.x / len, -this.pull.y / len, p01);
+      const dx = -this.pull.x / len;
+      const dy = -this.pull.y / len;
       this.pouch.x = this.pull.x;
       this.pouch.y = this.pull.y;
       this.pouch.vx = this.pouch.vy = 0;
       this.pull = { x: 0, y: 0 };
-      sfx.release(p01);
-      haptic(p01 > 0.9 ? 'medium' : 'light');
-      if (prefs.shake) this.shake = Math.max(this.shake, 2 + p01 * 2);
+      if (!canFire(this.s)) {
+        // 装てんがもうすぐ終わるなら、その向き・強さで撃つ予約をする（離すのが少し早くても無駄にしない）
+        if (!this.s.done && this.s.reloadT <= FIRE_BUFFER) this.queued = { dx, dy, p01 };
+        else sfx.denied();
+        return;
+      }
+      this.shoot(dx, dy, p01);
     };
     cv.addEventListener('pointerdown', down);
     cv.addEventListener('pointermove', move);
@@ -454,6 +497,13 @@ export class Battle {
     });
   }
 
+  private shoot(dx: number, dy: number, p01: number): void {
+    if (!fire(this.s, dx, dy, p01)) return;
+    sfx.release(p01);
+    haptic(p01 > 0.9 ? 'medium' : 'light');
+    if (prefs.shake) this.shake = Math.max(this.shake, 2 + p01 * 2);
+  }
+
   // ---------- 毎フレーム ----------
   private frame(dt: number): void {
     if (this.destroyed) return;
@@ -462,6 +512,11 @@ export class Battle {
       else {
         step(this.s, dt);
         this.handleEvents(this.s.events);
+        if (this.queued && canFire(this.s)) {
+          const q = this.queued;
+          this.queued = null;
+          if (!this.pulling) this.shoot(q.dx, q.dy, q.p01);
+        }
       }
     }
     this.syncViews(dt);
@@ -491,7 +546,8 @@ export class Battle {
   private pushHud(force: boolean): void {
     const s = this.s;
     void force;
-    this.o.onHud({ kills: s.kills, total: s.total, baseHp: s.baseHp, baseMax: s.baseMax });
+    const b = s.enemies.find((e) => e.kind === 'boss');
+    this.o.onHud({ kills: s.kills, total: s.total, baseHp: s.baseHp, baseMax: s.baseMax, boss: b ? { hp: b.hp, max: b.maxHp } : null });
   }
 
   private finish(): void {
@@ -539,6 +595,7 @@ export class Battle {
           sfx.wall();
           break;
         case 'leak':
+          this.hurtT = 0.6;
           this.burst(e.x, e.y, 14, 0xe63946, 160, 0.5);
           sfx.leak();
           haptic('heavy');
@@ -591,8 +648,16 @@ export class Battle {
         v = makeEnemyView(e);
         this.views.set(e.id, v);
         this.layerE.addChild(v.c);
+        if (e.kind === 'boss' && !this.bossSeen) {
+          this.bossSeen = true;
+          this.banner.text = 'ボスがきた！';
+          this.bannerT = 1.8;
+          haptic('heavy');
+        }
       }
       v.c.position.set(e.x, e.y);
+      const near = s.baseY - (e.y + e.r) < DANGER_DIST;
+      v.warn.visible = near && Math.sin(performance.now() / 110) > -0.3;
       v.sq = Math.max(0, v.sq - dt * 6);
       v.c.scale.set(1 + 0.16 * v.sq, 1 - 0.16 * v.sq);
       v.flash.alpha = Math.max(0, e.flash / 0.12) * 0.7;
@@ -732,6 +797,10 @@ export class Battle {
     } else {
       for (const v of this.views.values()) v.ring.visible = false;
     }
+    // 上や横に引いている（＝離すと発射しない）ときの案内
+    const cancelling = this.pulling && len >= 14 && this.pull.y <= len * 0.2 && !s.done;
+    this.hintText.visible = cancelling;
+    if (cancelling) this.hintText.position.set(Math.min(W - 50, Math.max(50, px)), Math.min(this.H - 18, py + 16));
 
     // HUD（おうちの耐久・つぎの玉）
     const h = this.hud;
@@ -742,6 +811,23 @@ export class Battle {
     h.roundRect(x0, hy, wBar, 11, 5).fill({ color: 0x000000, alpha: 0.35 });
     const ratio = Math.max(0, s.baseHp / s.baseMax);
     h.roundRect(x0, hy, Math.max(0, wBar * ratio), 11, 5).fill(ratio > 0.5 ? 0x7be08a : ratio > 0.25 ? 0xffd166 : 0xe63946);
+    // 傷ついた直後・残りわずかのときは光らせる
+    this.hurtT = Math.max(0, this.hurtT - dt);
+    const low = ratio <= 0.25 && !s.done;
+    if (this.hurtT > 0 || low) {
+      const a = this.hurtT > 0 ? this.hurtT / 0.6 : 0.35 + 0.35 * Math.sin(performance.now() / 160);
+      h.roundRect(x0 - 2, hy - 2, wBar + 4, 15, 7).stroke({ width: 2.5, color: 0xe63946, alpha: Math.max(0, a) });
+    }
+    const hpStr = `♥ ${s.baseHp}/${s.baseMax}`;
+    if (this.hpText.text !== hpStr) this.hpText.text = hpStr;
+    this.hpText.position.set(x0 - 6, hy + 5.5);
+    // 敵がおうちの線に近いときは線を赤く
+    let danger = false;
+    for (const e of s.enemies) if (s.baseY - (e.y + e.r) < DANGER_DIST) danger = true;
+    if (danger && !s.done) {
+      const a = 0.35 + 0.3 * Math.sin(performance.now() / 110);
+      h.rect(0, s.baseY - 2, W, 5).fill({ color: 0xe63946, alpha: a });
+    }
     // 玉のスロット（えらんでいる玉は大きく、白いふち）
     for (let i = 0; i < s.loadout.length; i++) {
       const on = s.sel === i;
@@ -755,6 +841,12 @@ export class Battle {
     const name = BALL_INFO[nextBallKind(s)].name;
     if (this.ballName.text !== name) this.ballName.text = name;
     this.ballName.position.set(last.x + 18, last.y - 22);
+    // ボス登場の文字
+    if (this.bannerT > 0) {
+      this.bannerT -= dt;
+      this.banner.alpha = Math.min(1, this.bannerT * 2.5);
+      this.banner.scale.set(1 + Math.max(0, this.bannerT - 1.5) * 1.5);
+    } else this.banner.alpha = 0;
     // 連続ヒットの表示
     if (this.comboT > 0) {
       this.comboT -= dt;
@@ -924,6 +1016,7 @@ export class Battle {
     this.paused = p;
     if (p) {
       this.pulling = false;
+      this.queued = null;
       sfx.pullStop();
     }
   }

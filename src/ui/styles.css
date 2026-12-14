@@ -283,6 +283,35 @@ button {
   transition: width 0.2s;
 }
 
+.boss-bar {
+  position: absolute;
+  left: 66px;
+  right: 12px;
+  top: calc(env(safe-area-inset-top) + 58px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  font-weight: 900;
+  font-size: 12px;
+  color: #fff;
+  text-shadow: 0 0 3px #e63946, 0 0 3px #e63946;
+}
+.boss-gauge {
+  flex: 1;
+  height: 9px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 2px solid var(--ink);
+  overflow: hidden;
+}
+.boss-gauge i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(#ff7b86, #e63946);
+  transition: width 0.15s;
+}
+
 /* シート */
 .overlay {
   position: fixed;

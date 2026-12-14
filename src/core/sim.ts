@@ -91,6 +91,8 @@ export interface StageDef {
   hpScale: number;
   spawns: SpawnDef[];
   boss: boolean;
+  bossHp?: number; // ボスの体力の倍率（ENEMY.boss.hp の代わり。ワールドごとに変える）
+  goldMul?: number; // お金の補正（体力の上乗せ・ノコギリでお金の量が変わらないように）
 }
 
 export interface State {
@@ -154,6 +156,7 @@ export function create(stage: StageDef, stats: Stats, loadout: BallKind[], H: nu
 
 function addEnemy(s: State, kind: EnemyKind, x: number, y: number, hpMul = 1): Enemy {
   const d = ENEMY[kind];
+  if (kind === 'boss' && s.stage.bossHp) hpMul *= s.stage.bossHp / d.hp;
   const hp = Math.max(1, Math.round(BASE_HP * s.stage.hpScale * d.hp * hpMul));
   const e: Enemy = {
     id: s.nextId++,
@@ -223,18 +226,17 @@ export function fire(s: State, dx: number, dy: number, pull01: number): number {
   return n;
 }
 
+/** 玉ごとの調整値（バランスの調整口）。dmg = ちからに掛ける倍率。 */
+export const BALL_K = {
+  yarn: { dmg: 1 },
+  bell: { dmg: 0.9, chain: 0.55, chainR: 100 },
+  iron: { dmg: 0.85, gap: 0.22 }, // 貫通。gap = 同じ敵に次に当たれるまでの秒
+  ice: { dmg: 0.9, slowT: 2.6, slowMul: 0.42 }, // 足止めの代わりに少し弱い
+  bomb: { dmg: 1.3, area: 1.0, R: 72 }, // 1 回で消えるぶん、1 発を重く
+};
+
 function ballDamage(s: State, b: Ball): number {
-  const p = s.stats.power;
-  switch (b.kind) {
-    case 'iron':
-      return p * 0.7;
-    case 'bomb':
-      return p * 0.9;
-    case 'bell':
-      return p * 0.9;
-    default:
-      return p;
-  }
+  return s.stats.power * BALL_K[b.kind].dmg;
 }
 
 function damage(s: State, e: Enemy, dmg: number, x: number, y: number, ball: BallKind, front: boolean): void {
@@ -248,7 +250,7 @@ function damage(s: State, e: Enemy, dmg: number, x: number, y: number, ball: Bal
 }
 
 function kill(s: State, e: Enemy): void {
-  const gold = Math.max(1, Math.round(e.maxHp * e.reward * GOLD_K * s.stats.gold));
+  const gold = Math.max(1, Math.round(e.maxHp * e.reward * GOLD_K * s.stats.gold * (s.stage.goldMul ?? 1)));
   s.gold += gold;
   s.kills++;
   s.events.push({ t: 'kill', x: e.x, y: e.y, kind: e.kind, r: e.r, gold, big: e.kind === 'boss' || e.kind === 'tough' });
@@ -267,10 +269,10 @@ function hitEnemy(s: State, b: Ball, e: Enemy, nx: number, ny: number): void {
   const px = e.x + nx * e.r;
   const py = e.y + ny * e.r;
   damage(s, e, dmg, px, py, b.kind, front);
-  if (b.kind === 'ice') e.slow = 2.6;
+  if (b.kind === 'ice') e.slow = BALL_K.ice.slowT;
   if (b.kind === 'bell') {
     let best: Enemy | null = null;
-    let bd = 100 * 100;
+    let bd = BALL_K.bell.chainR ** 2;
     for (const o of s.enemies) {
       if (o === e || o.hp <= 0) continue;
       const d2 = (o.x - e.x) ** 2 + (o.y - e.y) ** 2;
@@ -281,16 +283,16 @@ function hitEnemy(s: State, b: Ball, e: Enemy, nx: number, ny: number): void {
     }
     if (best) {
       s.events.push({ t: 'chain', x1: e.x, y1: e.y, x2: best.x, y2: best.y });
-      dmg = ballDamage(s, b) * 0.55;
+      dmg = ballDamage(s, b) * BALL_K.bell.chain;
       damage(s, best, dmg, best.x, best.y, b.kind, false);
     }
   }
   if (b.kind === 'bomb') {
-    const R = 66;
+    const R = BALL_K.bomb.R;
     s.events.push({ t: 'boom', x: e.x, y: e.y, r: R });
     for (const o of s.enemies) {
       if (o === e || o.hp <= 0) continue;
-      if ((o.x - e.x) ** 2 + (o.y - e.y) ** 2 < (R + o.r) ** 2) damage(s, o, ballDamage(s, b) * 0.8, o.x, o.y, b.kind, false);
+      if ((o.x - e.x) ** 2 + (o.y - e.y) ** 2 < (R + o.r) ** 2) damage(s, o, s.stats.power * BALL_K.bomb.area, o.x, o.y, b.kind, false);
     }
     b.life = 999; // 消す
   }
@@ -332,7 +334,7 @@ function stepBall(s: State, b: Ball, h: number): void {
     if (b.kind === 'iron') {
       // 貫通: 跳ね返らず、同じ敵には一定時間あけて当たる
       if ((b.hitT[e.id] ?? 0) <= b.life) {
-        b.hitT[e.id] = b.life + 0.22;
+        b.hitT[e.id] = b.life + BALL_K.iron.gap;
         hitEnemy(s, b, e, nx, ny);
         b.vx *= 0.985;
         b.vy *= 0.985;
@@ -381,7 +383,7 @@ export function step(s: State, dtRaw: number): void {
     if (e.hp <= 0) continue;
     e.slow = Math.max(0, e.slow - dt);
     e.flash = Math.max(0, e.flash - dt);
-    e.y += e.speed * SPEED_K * (e.slow > 0 ? 0.42 : 1) * dt;
+    e.y += e.speed * SPEED_K * (e.slow > 0 ? BALL_K.ice.slowMul : 1) * dt;
     if (e.kind === 'healer') {
       e.healT -= dt;
       if (e.healT <= 0) {
@@ -454,8 +456,9 @@ export interface PreviewResult {
   hits: number;
 }
 
-/** 狙い線: 今の敵の位置を止めたものとして、玉の経路を先読みする。bounces 回の跳ね返りまで。 */
-export function preview(s: State, vx: number, vy: number, maxBounces: number, maxT: number): PreviewResult {
+/** 狙い線: 今の敵の位置を止めたものとして、玉の経路を先読みする。bounces 回の跳ね返りまで。
+ * 玉の種類ごとの動きに合わせる（てつ玉はつらぬく、ばくだん玉は最初に当たったところで止まる）。 */
+export function preview(s: State, vx: number, vy: number, maxBounces: number, maxT: number, kind: BallKind = nextBallKind(s)): PreviewResult {
   const pts: { x: number; y: number }[] = [];
   let x = s.sling.x;
   let y = s.sling.y;
@@ -464,6 +467,7 @@ export function preview(s: State, vx: number, vy: number, maxBounces: number, ma
   const h = 1 / 240;
   const r = BALL_R;
   let hits = 0;
+  const through = new Set<number>(); // てつ玉がもう通りぬけた敵
   for (let i = 0; i * h < maxT; i++) {
     vy += GRAV * h;
     x += vx * h;
@@ -487,6 +491,21 @@ export function preview(s: State, vx: number, vy: number, maxBounces: number, ma
       const dy = y - e.y;
       const rr = r + e.r;
       if (dx * dx + dy * dy < rr * rr) {
+        if (kind === 'iron') {
+          if (!through.has(e.id)) {
+            through.add(e.id);
+            if (firstHit === null) firstHit = e.id;
+            hits++;
+          }
+          continue;
+        }
+        if (kind === 'bomb') {
+          if (firstHit === null) firstHit = e.id;
+          // 爆風に入る敵も数える
+          for (const o of s.enemies) if ((o.x - e.x) ** 2 + (o.y - e.y) ** 2 < (BALL_K.bomb.R + o.r) ** 2) hits++;
+          pts.push({ x, y });
+          return { pts, firstHit, hits };
+        }
         const d = Math.sqrt(dx * dx + dy * dy) || 0.001;
         const nx = dx / d;
         const ny = dy / d;
