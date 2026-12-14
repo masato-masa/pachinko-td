@@ -969,12 +969,16 @@ export class Battle {
       sp.texture = tex;
       sp.rotation = Math.random() * 6.28;
       sp.anchor.set(0.5);
-      sp.tint = color;
+      // 絵の星（256px の生成画像）は色をかけると濁るので、そのままの色で出す。
+      // 大きさも元の 20px の星に合わせる（そのまま出すと敵の何倍もの大きさになる）。
+      const isArt = tex !== this.dot && tex.width > 32;
+      sp.tint = isArt ? 0xffffff : color;
       sp.alpha = 1;
       sp.visible = true;
       const a = Math.random() * Math.PI * 2;
       const v = speed * (0.3 + Math.random() * 0.7);
-      const sc = 0.25 + Math.random() * 0.45;
+      const unit = isArt ? 20 / Math.max(tex.width, tex.height) : 1;
+      const sc = (0.25 + Math.random() * 0.45) * unit;
       sp.scale.set(sc);
       sp.position.set(x, y);
       this.layerFx.addChild(sp);
@@ -1154,7 +1158,7 @@ export class Battle {
       p.s.y += p.vy * dt;
       const k = p.life / p.max;
       p.s.alpha = Math.min(1, k * 1.6);
-      if (p.shrink) p.s.scale.set(Math.max(0.04, p.s.scale.x * (1 - dt * 1.2)));
+      if (p.shrink) p.s.scale.set(Math.max(0.002, p.s.scale.x * (1 - dt * 1.2)));
     }
     for (let i = this.texts.length - 1; i >= 0; i--) {
       const t = this.texts[i];
