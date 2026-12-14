@@ -1,5 +1,5 @@
 // 戦闘画面（PixiJS v8）。ゲームロジックは core/sim.ts。ここは「描く・入力を受ける・演出を出す」だけ。
-// 絵は今は図形の仮絵（あとで ChatGPT で作った絵に差し替える。差し替え口は makeEnemyView / drawBall / 猫の画像）。
+// 絵は art.ts（絵本風。コードで描く）。猫だけ画像。
 import { Application, Assets, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import {
   BALL_R,
@@ -15,7 +15,6 @@ import {
   MIN_SPEED,
   type BallKind,
   type Enemy,
-  type EnemyKind,
   type Ev,
   type State,
   type Stats,
@@ -23,6 +22,7 @@ import {
 } from '../core/sim';
 import { BALL_INFO } from '../core/stages';
 import { haptic, prefs, sfx } from './audio';
+import { BALL_ART, ENEMY_COLOR, INK, drawBackground, drawBall, drawEnemy, drawSlingWood, hex, mix as mixN } from './art';
 
 export interface BattleResult {
   win: boolean;
@@ -41,6 +41,11 @@ export interface Hud {
   boss: { hp: number; max: number } | null; // ボスが出ている間だけ
 }
 
+const FONT = "'Hiragino Maru Gothic ProN', 'Yu Gothic', 'Meiryo', system-ui, sans-serif";
+const CREAM = 0xfff8e7;
+/** 引きはじめた点からこの距離までは「タップ」とみなす（玉の切りかえ用）。 */
+const TAP_SLOP = 10;
+
 /** 発射の先行入力: 装てん中に離しても、残りがこの秒数以内なら装てんしだい撃つ。 */
 const FIRE_BUFFER = 0.25;
 /** おうちの線からこの距離まで来た敵に赤い輪を出す。 */
@@ -56,36 +61,6 @@ export interface BattleOpts {
   onEnd: (r: BattleResult) => void;
 }
 
-const THEME = [
-  ['#cfeeff', '#d9f0b4', '#8fcf7a'], // にわ
-  ['#fff1c9', '#ffe0a8', '#e8b86d'], // キッチン
-  ['#d5f1f5', '#bfe3ee', '#7fc4d6'], // おふろ
-  ['#e6e2f5', '#d5cdea', '#a99bd3'], // そうじ
-  ['#2c2a4a', '#3b3763', '#5a5190'], // かみなり（夜）
-];
-
-const ENEMY_COLOR: Record<EnemyKind, string> = {
-  normal: '#7bc96f',
-  fast: '#ffd23f',
-  tough: '#9b8ac4',
-  shield: '#6ec6ca',
-  split: '#ff9f68',
-  healer: '#ff8fb1',
-  boss: '#e63946',
-  mini: '#b5e48c',
-};
-
-const hex = (c: string) => parseInt(c.slice(1), 16);
-
-function mix(a: string, b: string, t: number): number {
-  const ar = hex(a);
-  const br = hex(b);
-  const r = Math.round(((ar >> 16) & 255) * (1 - t) + ((br >> 16) & 255) * t);
-  const g = Math.round(((ar >> 8) & 255) * (1 - t) + ((br >> 8) & 255) * t);
-  const bl = Math.round((ar & 255) * (1 - t) + (br & 255) * t);
-  return (r << 16) | (g << 8) | bl;
-}
-
 interface EView {
   c: Container;
   body: Graphics;
@@ -95,6 +70,7 @@ interface EView {
   flash: Graphics;
   sq: number;
   hp: number;
+  ph: number; // ゆらゆらの位相
 }
 
 interface Particle {
@@ -119,61 +95,29 @@ interface Coin {
 function makeEnemyView(e: Enemy): EView {
   const c = new Container();
   const body = new Graphics();
-  const col = ENEMY_COLOR[e.kind];
   const r = e.r;
-  body.circle(0, 2, r).fill({ color: 0x000000, alpha: 0.18 });
-  body.circle(0, 0, r).fill(hex(col)).stroke({ width: 2.5, color: mix(col, '#000000', 0.45) });
-  body.circle(-r * 0.3, -r * 0.35, r * 0.28).fill({ color: 0xffffff, alpha: 0.35 });
-  // 目（怒り顔）
-  const ey = -r * 0.05;
-  for (const sx of [-1, 1]) {
-    body.circle(sx * r * 0.36, ey, r * 0.2).fill(0xffffff);
-    body.circle(sx * r * 0.36, ey + r * 0.04, r * 0.1).fill(0x222222);
-    body
-      .moveTo(sx * r * 0.62, ey - r * 0.3 + (sx < 0 ? 0 : 0))
-      .lineTo(sx * r * 0.12, ey - r * 0.12)
-      .stroke({ width: 2.2, color: 0x222222 });
-  }
-  body.roundRect(-r * 0.25, r * 0.32, r * 0.5, r * 0.1, 3).fill(0x222222);
-  if (e.kind === 'shield') {
-    body.arc(0, 0, r + 4, Math.PI * 0.15, Math.PI * 0.85).stroke({ width: 6, color: 0xdfe7ee });
-  }
-  if (e.kind === 'healer') {
-    body.rect(-2, -r - 9, 4, 12).fill(0xffffff);
-    body.rect(-6, -r - 5, 12, 4).fill(0xffffff);
-  }
-  if (e.kind === 'fast') {
-    body.moveTo(-3, -r - 8).lineTo(3, -r - 2).lineTo(-1, -r - 2).lineTo(4, -r + 5).stroke({ width: 2, color: 0xffa200 });
-  }
-  if (e.kind === 'boss') {
-    body.poly([-r * 0.6, -r * 0.85, -r * 0.35, -r * 1.25, -r * 0.1, -r * 0.9, r * 0.15, -r * 1.3, r * 0.4, -r * 0.9, r * 0.65, -r * 1.2, r * 0.7, -r * 0.8]).fill(0xffd166).stroke({ width: 2, color: 0xb8860b });
-  }
+  drawEnemy(body, e.kind, r, e.id * 31 + 7);
   const flash = new Graphics().circle(0, 0, r + 1).fill(0xffffff);
   flash.alpha = 0;
-  const ring = new Graphics().circle(0, 0, r + 5).stroke({ width: 3, color: 0xffffff, alpha: 0.9 });
+  // ねらっている敵の目じるし（点線の輪）
+  const ring = new Graphics();
+  for (const [w, col] of [
+    [4, 0xffffff],
+    [2, INK],
+  ] as const) {
+    for (let i = 0; i < 12; i++) {
+      const a0 = (i / 12) * Math.PI * 2;
+      ring.moveTo(Math.cos(a0) * (r + 7), Math.sin(a0) * (r + 7)).arc(0, 0, r + 7, a0, a0 + 0.32);
+    }
+    ring.stroke({ width: w, color: col, cap: 'round' });
+  }
   ring.visible = false;
   // おうちの線に近づいた敵の赤い輪（あぶない）
-  const warn = new Graphics().circle(0, 0, r + 4).stroke({ width: 3, color: 0xe63946, alpha: 0.95 });
+  const warn = new Graphics().circle(0, 0, r + 5).stroke({ width: 4, color: 0xe0525e, alpha: 0.95 });
   warn.visible = false;
   const bar = new Graphics();
   c.addChild(warn, body, flash, ring, bar);
-  return { c, body, bar, ring, warn, flash, sq: 0, hp: e.hp };
-}
-
-function drawBall(g: Graphics, kind: BallKind, r: number): void {
-  const col = BALL_INFO[kind].color;
-  g.circle(0, 0, r).fill(hex(col)).stroke({ width: 2, color: mix(col, '#000000', 0.4) });
-  if (kind === 'yarn') {
-    g.arc(0, 0, r * 0.6, 0.3, 2.6).stroke({ width: 1.5, color: mix(col, '#000000', 0.35) });
-    g.arc(0, 0, r * 0.35, 3.4, 5.6).stroke({ width: 1.5, color: mix(col, '#000000', 0.35) });
-  }
-  if (kind === 'bell') g.circle(0, r * 0.25, r * 0.2).fill(0x7a5c00);
-  if (kind === 'iron') g.circle(0, 0, r * 0.45).stroke({ width: 1.5, color: 0xffffff, alpha: 0.5 });
-  if (kind === 'ice') {
-    g.moveTo(-r * 0.5, 0).lineTo(r * 0.5, 0).moveTo(0, -r * 0.5).lineTo(0, r * 0.5).stroke({ width: 1.5, color: 0xffffff });
-  }
-  if (kind === 'bomb') g.moveTo(r * 0.3, -r * 0.8).lineTo(r * 0.7, -r * 1.2).stroke({ width: 2, color: 0xffd166 });
-  g.circle(-r * 0.3, -r * 0.35, r * 0.28).fill({ color: 0xffffff, alpha: 0.55 });
+  return { c, body, bar, ring, warn, flash, sq: 0, hp: e.hp, ph: (e.id * 1.7) % 6.28 };
 }
 
 export class Battle {
@@ -189,7 +133,13 @@ export class Battle {
   layerB = new Container();
   layerTop = new Container();
   trails = new Graphics();
+  slingBack = new Graphics();
+  slingWood = new Graphics();
   sling = new Graphics();
+  touch = new Graphics();
+  pouchBall = new Graphics();
+  slotBalls: Graphics[] = [];
+  slingTips = { lx: 0, rx: 0, ty: 0 };
   aim = new Graphics();
   hud = new Graphics();
   views = new Map<number, EView>();
@@ -201,6 +151,7 @@ export class Battle {
   texts: { t: Text; life: number; vy: number }[] = [];
   textFree: Text[] = [];
   dot!: Texture;
+  starTex!: Texture;
   coinTex!: Texture;
   cat: Sprite | null = null;
   catTex: Record<string, Texture> = {};
@@ -265,10 +216,7 @@ export class Battle {
     app.canvas.style.touchAction = 'none';
     app.canvas.style.display = 'block';
 
-    this.scale = w / W;
-    this.H = Math.min(780, Math.max(560, hh / this.scale));
-    this.offX = 0;
-    this.offY = Math.max(0, (hh - this.H * this.scale) / 2);
+    this.fit(w, hh);
     this.s = create(this.o.stage, this.o.stats, this.o.loadout, this.H);
     this.world.scale.set(this.scale);
     this.world.position.set(this.offX, this.offY);
@@ -278,8 +226,11 @@ export class Battle {
     // 共通テクスチャ
     const dg = new Graphics().circle(8, 8, 8).fill(0xffffff);
     this.dot = app.renderer.generateTexture(dg);
-    const cg = new Graphics().circle(7, 7, 7).fill(0xffd23f).stroke({ width: 2, color: 0xc98a00 });
-    cg.circle(7, 7, 3).stroke({ width: 1.5, color: 0xc98a00 });
+    const sg = new Graphics().star(10, 10, 5, 10, 4.5).fill(0xffffff);
+    this.starTex = app.renderer.generateTexture(sg);
+    const cg = new Graphics().circle(8, 8, 7).fill(0xf6c94c).stroke({ width: 2, color: INK });
+    cg.circle(8, 8, 3.2).stroke({ width: 1.3, color: 0xb5861b });
+    cg.circle(5.5, 5.5, 1.6).fill({ color: 0xffffff, alpha: 0.8 });
     this.coinTex = app.renderer.generateTexture(cg);
 
     this.drawBg();
@@ -288,19 +239,26 @@ export class Battle {
       for (const k of ['normal', 'happy', 'sad', 'blink']) this.catTex[k] = await Assets.load(`${base}cats/${k}.png`);
       const cat = new Sprite(this.catTex.normal);
       cat.anchor.set(0.5, 1);
-      cat.width = 72;
+      cat.width = 76;
       cat.scale.y = cat.scale.x;
-      cat.position.set(52, this.H - 24);
+      cat.position.set(50, this.H - 14);
       this.cat = cat;
       this.layerBg.addChild(cat);
     } catch {
       /* 猫の画像が読めなくても遊べる */
     }
     this.layerB.addChild(this.trails);
-    this.layerTop.addChild(this.aim, this.sling, this.hud);
+    this.slingTips = drawSlingWood(this.slingWood, this.s.sling.x, this.s.sling.y);
+    this.layerTop.addChild(this.touch, this.aim, this.slingBack, this.slingWood, this.sling, this.pouchBall, this.hud);
+    for (const k of this.s.loadout) {
+      const sb = new Graphics();
+      drawBall(sb, k, 8);
+      this.slotBalls.push(sb);
+      this.layerTop.addChild(sb);
+    }
     this.comboText = new Text({
       text: '',
-      style: { fontSize: 44, fontWeight: '900', fill: 0xffffff, stroke: { color: 0xe76f51, width: 7 }, fontFamily: 'system-ui, sans-serif' },
+      style: { fontSize: 44, fontWeight: '900', fill: 0xf6c94c, stroke: { color: INK, width: 7 }, fontFamily: FONT },
     });
     this.comboText.anchor.set(0.5);
     this.comboText.position.set(W / 2, this.H * 0.3);
@@ -308,26 +266,26 @@ export class Battle {
     this.layerTop.addChild(this.comboText);
     this.ballName = new Text({
       text: '',
-      style: { fontSize: 13, fontWeight: '900', fill: 0xffffff, stroke: { color: 0x3a2a20, width: 4 }, fontFamily: 'system-ui, sans-serif' },
+      style: { fontSize: 13, fontWeight: '900', fill: CREAM, stroke: { color: INK, width: 4 }, fontFamily: FONT },
     });
     this.ballName.anchor.set(1, 1);
     this.layerTop.addChild(this.ballName);
     this.hpText = new Text({
       text: '',
-      style: { fontSize: 13, fontWeight: '900', fill: 0xffffff, stroke: { color: 0x3a2a20, width: 4 }, fontFamily: 'system-ui, sans-serif' },
+      style: { fontSize: 11, fontWeight: '900', fill: CREAM, stroke: { color: INK, width: 3 }, fontFamily: FONT },
     });
-    this.hpText.anchor.set(1, 0.5);
+    this.hpText.anchor.set(0.5, 0.5);
     this.layerTop.addChild(this.hpText);
     this.hintText = new Text({
       text: 'はなすと やめる',
-      style: { fontSize: 12, fontWeight: '900', fill: 0xffffff, stroke: { color: 0x3a2a20, width: 4 }, fontFamily: 'system-ui, sans-serif' },
+      style: { fontSize: 12, fontWeight: '900', fill: CREAM, stroke: { color: INK, width: 4 }, fontFamily: FONT },
     });
     this.hintText.anchor.set(0.5, 0);
     this.hintText.visible = false;
     this.layerTop.addChild(this.hintText);
     this.banner = new Text({
       text: '',
-      style: { fontSize: 34, fontWeight: '900', fill: 0xffffff, stroke: { color: 0xe63946, width: 7 }, fontFamily: 'system-ui, sans-serif' },
+      style: { fontSize: 34, fontWeight: '900', fill: 0xfff8e7, stroke: { color: 0xc0434e, width: 8 }, fontFamily: FONT },
     });
     this.banner.anchor.set(0.5);
     this.banner.position.set(W / 2, this.H * 0.22);
@@ -342,51 +300,47 @@ export class Battle {
     this.pushHud(true);
   }
 
+  /** 画面に合わせた倍率と位置。横長でも下が切れないよう、高さが足りなければ高さに合わせて左右を空ける。 */
+  private fit(w: number, hh: number, keepH = false): void {
+    if (!keepH) {
+      this.scale = Math.min(w / W, hh / 560);
+      this.H = Math.min(780, Math.max(560, hh / this.scale));
+    } else this.scale = Math.min(w / W, hh / this.H);
+    this.offX = Math.max(0, (w - W * this.scale) / 2);
+    this.offY = Math.max(0, (hh - this.H * this.scale) / 2);
+  }
+
   private resize(): void {
     if (!this.app || this.destroyed) return;
     const { host } = this.o;
     const w = host.clientWidth;
     const hh = host.clientHeight;
     this.app.renderer.resize(w, hh);
-    this.scale = w / W;
-    this.offY = Math.max(0, (hh - this.H * this.scale) / 2);
+    this.fit(w, hh, true);
     this.world.scale.set(this.scale);
     this.world.position.set(this.offX, this.offY);
   }
 
   private drawBg(): void {
-    const th = THEME[this.o.stage.world];
     const g = new Graphics();
-    const H = this.H;
-    const bands = 28;
-    for (let i = 0; i < bands; i++) {
-      const t = i / (bands - 1);
-      g.rect(0, (H / bands) * i, W, H / bands + 1).fill(mix(th[0], th[1], t));
-    }
-    const baseY = this.s.baseY;
-    g.rect(0, baseY, W, H - baseY).fill(mix(th[2], '#ffffff', 0.15));
-    g.rect(0, baseY, W, 4).fill({ color: 0xffffff, alpha: 0.55 });
-    for (let x = 0; x < W; x += 18) g.rect(x, baseY - 1, 9, 2).fill({ color: 0xe76f51, alpha: 0.7 });
-    // 模様
-    const dark = this.o.stage.world === 4;
-    for (let i = 0; i < 26; i++) {
-      const px = ((i * 97) % 340) + 10;
-      const py = ((i * 61) % Math.max(100, Math.floor(baseY - 20))) + 6;
-      g.circle(px, py, 2 + (i % 3)).fill({ color: dark ? 0xffffff : 0xffffff, alpha: dark ? 0.35 : 0.3 });
-    }
+    drawBackground(g, this.o.stage.world, this.H, this.s.baseY);
     this.layerBg.addChild(g);
+    // 横長の画面で、はみ出した飾りが見えないように切りとる
+    const m = new Graphics().rect(0, 0, W, this.H).fill(0xffffff);
+    this.layerBg.addChild(m);
+    this.layerBg.mask = m;
   }
 
   // ---------- 玉のスロット（右下。タップで切りかえ） ----------
   private slotPos(i: number): { x: number; y: number } {
     const n = this.s.loadout.length;
-    return { x: W - 30 - (n - 1 - i) * 42, y: this.H - 52 };
+    return { x: W - 32 - (n - 1 - i) * 46, y: this.H - 64 };
   }
 
-  /** タップした位置にいちばん近いスロット（半径 24 以内）。隣と重なるところでも近いほうを選ぶ。 */
+  /** タップした位置にいちばん近いスロット（半径 26 以内）。隣と重なるところでも近いほうを選ぶ。 */
   private slotAt(x: number, y: number): number {
     let best = -1;
-    let bd = 24 * 24;
+    let bd = 26 * 26;
     for (let i = 0; i < this.s.loadout.length; i++) {
       const c = this.slotPos(i);
       const d2 = (x - c.x) ** 2 + (y - c.y) ** 2;
@@ -409,7 +363,7 @@ export class Battle {
   private bindInput(cv: HTMLCanvasElement): void {
     const toLocal = (e: PointerEvent) => {
       const r = cv.getBoundingClientRect();
-      return { x: (e.clientX - r.left) / this.scale, y: (e.clientY - r.top - this.offY) / this.scale };
+      return { x: (e.clientX - r.left - this.offX) / this.scale, y: (e.clientY - r.top - this.offY) / this.scale };
     };
     let pid = -1;
     const down = (e: PointerEvent) => {
@@ -421,7 +375,7 @@ export class Battle {
         if (slot >= 0) this.pickSlot(slot);
         return;
       }
-      if (p.y < this.H * 0.52) return; // 引けるのは下のほう
+      // 画面のどこからでも引ける（引きはじめた点からの動きでねらう）
       cv.setPointerCapture(e.pointerId);
       pid = e.pointerId;
       this.slotTap = slot;
@@ -452,7 +406,7 @@ export class Battle {
       const valid = len >= 14 && this.pull.y > len * 0.2;
       const tapped = this.slotTap;
       this.slotTap = -1;
-      if (!valid && len < 10 && tapped >= 0) {
+      if (!valid && len < TAP_SLOP && tapped >= 0) {
         // スロットをタップした（ほとんど動かしていない）→ 玉を切りかえ
         this.pickSlot(tapped);
         this.pouch.x = this.pull.x;
@@ -565,7 +519,7 @@ export class Battle {
           hits++;
           const v = this.findView(e.enemy);
           if (v) v.sq = 1;
-          this.burst(e.x, e.y, 5, 0xffffff, 120, 0.3);
+          this.impact(e.x, e.y, e.dmg >= this.o.stats.power * 1.5);
           const big = e.dmg >= this.o.stats.power * 1.5;
           this.floatText(e.x, e.y - 8, String(e.dmg), e.front ? 0xdfe7ee : big ? 0xffd166 : 0xffffff, 15 + Math.min(12, Math.log2(e.dmg + 1) * 1.5));
           if (e.front) sfx.shield();
@@ -579,7 +533,8 @@ export class Battle {
           break;
         }
         case 'kill': {
-          this.burst(e.x, e.y, e.big ? 22 : 12, hex(ENEMY_COLOR[e.kind]), 190, 0.6);
+          this.puff(e.x, e.y, e.big ? 1.6 : 1);
+          this.burst(e.x, e.y, e.big ? 18 : 9, hex(ENEMY_COLOR[e.kind]), 190, 0.6, this.starTex);
           this.spawnCoins(e.x, e.y, e.gold);
           sfx.kill(e.big);
           haptic(e.big ? 'heavy' : 'medium');
@@ -596,7 +551,7 @@ export class Battle {
           break;
         case 'leak':
           this.hurtT = 0.6;
-          this.burst(e.x, e.y, 14, 0xe63946, 160, 0.5);
+          this.burst(e.x, e.y, 14, 0xe0525e, 160, 0.5);
           sfx.leak();
           haptic('heavy');
           if (prefs.shake) this.shake = Math.max(this.shake, 9);
@@ -618,7 +573,7 @@ export class Battle {
           if (e.win) {
             sfx.win();
             haptic('success');
-            for (let i = 0; i < 4; i++) this.burst(40 + i * 90, this.H * 0.45, 26, [0xffd166, 0xff8fa3, 0x8ecae6, 0xb5e48c][i], 260, 1.4);
+            for (let i = 0; i < 4; i++) this.burst(40 + i * 90, this.H * 0.45, 22, [0xf6c94c, 0xf59aae, 0xa8dcf0, 0x8cc46a][i], 260, 1.4, this.starTex);
             if (this.cat) {
               this.cat.texture = this.catTex.happy ?? this.catTex.normal;
               this.catT = 3;
@@ -659,7 +614,8 @@ export class Battle {
       const near = s.baseY - (e.y + e.r) < DANGER_DIST;
       v.warn.visible = near && Math.sin(performance.now() / 110) > -0.3;
       v.sq = Math.max(0, v.sq - dt * 6);
-      v.c.scale.set(1 + 0.16 * v.sq, 1 - 0.16 * v.sq);
+      const breathe = Math.sin(performance.now() / 260 + v.ph) * 0.03;
+      v.c.scale.set(1 + 0.16 * v.sq - breathe, 1 - 0.16 * v.sq + breathe);
       v.flash.alpha = Math.max(0, e.flash / 0.12) * 0.7;
       v.body.tint = e.slow > 0 ? 0xa8d8ff : 0xffffff;
       if (v.hp !== e.hp) {
@@ -667,8 +623,9 @@ export class Battle {
         v.bar.clear();
         if (e.hp < e.maxHp) {
           const w = e.r * 1.6;
-          v.bar.roundRect(-w / 2, -e.r - 12, w, 5, 2).fill({ color: 0x000000, alpha: 0.5 });
-          v.bar.roundRect(-w / 2, -e.r - 12, Math.max(1, (w * e.hp) / e.maxHp), 5, 2).fill(0x7be08a);
+          const y = e.r + 8;
+          v.bar.roundRect(-w / 2, y, w, 6, 3).fill(0xfff8e7).stroke({ width: 1.4, color: INK });
+          v.bar.roundRect(-w / 2 + 1, y + 1, Math.max(1, ((w - 2) * e.hp) / e.maxHp), 4, 2).fill(e.hp / e.maxHp > 0.35 ? 0x8cc46a : 0xe8806a);
         }
       }
     }
@@ -699,7 +656,7 @@ export class Battle {
       if (tp.length > 1) {
         this.trails.moveTo(tp[0].x, tp[0].y);
         for (let i = 1; i < tp.length; i++) this.trails.lineTo(tp[i].x, tp[i].y);
-        this.trails.stroke({ width: 7, color: hex(BALL_INFO[b.kind].color), alpha: 0.35, cap: 'round', join: 'round' });
+        this.trails.stroke({ width: 6, color: BALL_ART[b.kind].fill, alpha: 0.4, cap: 'round', join: 'round' });
       }
     }
     for (const [id, g] of this.bviews) {
@@ -740,45 +697,71 @@ export class Battle {
       }
       if (!mx) this.atMax = false;
     }
-    const g = this.sling;
-    g.clear();
+    const { lx, rx, ty } = this.slingTips;
     const px = sl.x + pm.x;
     const py = sl.y + pm.y;
-    const lx = sl.x - 24;
-    const rx = sl.x + 24;
-    const ty = sl.y - 14;
-    // 後ろのゴム
-    const bandCol = mix('#fff2cc', '#ffffff', p01);
-    const bw = Math.max(2.5, 6 - p01 * 3.2);
-    g.moveTo(lx, ty).lineTo(px - 6, py).stroke({ width: bw, color: bandCol, cap: 'round' });
-    // 木のY字
-    g.moveTo(sl.x, sl.y + 34).lineTo(sl.x, sl.y + 4).stroke({ width: 11, color: 0x8b5a2b, cap: 'round' });
-    g.moveTo(sl.x, sl.y + 6).lineTo(lx, ty).stroke({ width: 9, color: 0x9a6a38, cap: 'round' });
-    g.moveTo(sl.x, sl.y + 6).lineTo(rx, ty).stroke({ width: 9, color: 0x9a6a38, cap: 'round' });
-    g.circle(lx, ty, 5.5).fill(0x6f4520);
-    g.circle(rx, ty, 5.5).fill(0x6f4520);
+    // ゴム（引くほど細く・赤く）
+    const bandCol = mixN(0xc8553d, 0xe8806a, p01);
+    const bw = Math.max(3, 6.5 - p01 * 3.2);
+    const band = (g: Graphics, x0: number, x1: number) => {
+      g.moveTo(x0, ty).lineTo(x1, py).stroke({ width: bw + 2.4, color: INK, cap: 'round' });
+      g.moveTo(x0, ty).lineTo(x1, py).stroke({ width: bw, color: bandCol, cap: 'round' });
+    };
+    const gb = this.slingBack;
+    gb.clear();
+    band(gb, lx, px - 6);
+    const g = this.sling;
+    g.clear();
     // 袋と玉
     const ready = canFire(s);
-    g.ellipse(px, py + 2, 13, 9).fill(0x7a4b2a).stroke({ width: 2, color: 0x4a2c14 });
-    if (ready && !s.done) {
+    g.ellipse(px, py + 2, 14, 9.5).fill(0x8a5a32).stroke({ width: 2, color: INK });
+    g.moveTo(px - 8, py + 2).lineTo(px + 8, py + 2).stroke({ width: 1, color: 0xd9b48a, alpha: 0.8 });
+    if (!s.done) {
       const kind = nextBallKind(s);
-      g.circle(px, py - 3, BALL_R).fill(hex(BALL_INFO[kind].color)).stroke({ width: 2, color: mix(BALL_INFO[kind].color, '#000000', 0.4) });
-      g.circle(px - 2.5, py - 6, 2.4).fill({ color: 0xffffff, alpha: 0.6 });
+      // 装てん中は玉が小さく、だんだん大きくなる
+      const t = ready ? 1 : 1 - s.reloadT / Math.max(0.05, s.stats.reload);
+      const r = BALL_R * (ready ? 1 : 0.35 + 0.5 * t);
+      this.pouchBall.clear();
+      drawBall(this.pouchBall, kind, r);
+      this.pouchBall.position.set(px, py - 3);
+      this.pouchBall.alpha = ready ? 1 : 0.55;
+      this.pouchBall.visible = true;
+    } else this.pouchBall.visible = false;
+    band(g, rx, px + 6);
+    // 引く強さの輪（袋のまわり）
+    if (this.pulling && len >= TAP_SLOP) {
+      g.circle(px, py, 24).stroke({ width: 5, color: INK, alpha: 0.25 });
+      const col = p01 >= 0.98 ? 0xf6c94c : 0xfff8e7;
+      g.arc(px, py, 24, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * p01).stroke({ width: 3.5, color: col, cap: 'round' });
+      if (this.atMax) {
+        const pulse = 1 + Math.sin(performance.now() / 70) * 0.1;
+        g.circle(px, py, 30 * pulse).stroke({ width: 2.5, color: 0xf6c94c, alpha: 0.9 });
+      }
     }
-    // 前のゴム
-    g.moveTo(rx, ty).lineTo(px + 6, py).stroke({ width: bw, color: bandCol, cap: 'round' });
-    // 上限の光の輪
-    if (this.pulling && this.atMax) {
-      const pulse = 1 + Math.sin(performance.now() / 70) * 0.12;
-      g.circle(px, py, 22 * pulse).stroke({ width: 3, color: 0xffd166, alpha: 0.9 });
-    }
-    // 再装填のゲージ
+    // 再装填の輪（パチンコの根もと）
     if (!ready && !s.done) {
       const t = 1 - s.reloadT / Math.max(0.05, s.stats.reload);
-      g.arc(sl.x, sl.y + 6, 30, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * t).stroke({ width: 3, color: 0xffffff, alpha: 0.8 });
+      g.arc(sl.x, sl.y + 6, 31, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * t).stroke({ width: 3, color: 0xfff8e7, alpha: 0.9, cap: 'round' });
     }
 
-    // 狙い線
+    // 指の位置の目じるし（どこから引いても分かるように: 押した点 → 今の指）
+    const tg = this.touch;
+    tg.clear();
+    if (this.pulling && !s.done) {
+      const fx = this.startX + this.pull.x;
+      const fy = this.startY + this.pull.y;
+      tg.circle(this.startX, this.startY, 12).fill({ color: 0xfff8e7, alpha: 0.35 }).stroke({ width: 2, color: INK, alpha: 0.45 });
+      if (len >= TAP_SLOP) {
+        const n = Math.floor(len / 9);
+        for (let i = 1; i < n; i++) {
+          const k = i / n;
+          tg.circle(this.startX + this.pull.x * k, this.startY + this.pull.y * k, 1.8).fill({ color: INK, alpha: 0.35 });
+        }
+        tg.circle(fx, fy, 9).fill({ color: 0xfff8e7, alpha: 0.55 }).stroke({ width: 2, color: INK, alpha: 0.55 });
+      }
+    }
+
+    // 狙い線（インクの点。暗い背景でも見えるように白いふち）
     const a = this.aim;
     a.clear();
     if (this.pulling && len >= 14 && this.pull.y > len * 0.2 && !s.done) {
@@ -789,77 +772,101 @@ export class Battle {
       const aimLv = s.stats.aim;
       const r = preview(s, vx, vy, aimLv === 0 ? 0 : aimLv, aimLv === 0 ? 0.6 : 1.9);
       const n = r.pts.length;
-      for (let i = 0; i < n; i++) {
-        const al = 0.95 * (1 - i / Math.max(1, n)) + 0.1;
-        a.circle(r.pts[i].x, r.pts[i].y, 3.2 - (i / Math.max(1, n)) * 1.4).fill({ color: 0xffffff, alpha: al });
+      const step = 2;
+      for (let i = 0; i < n; i += step) {
+        const k = i / Math.max(1, n);
+        const rad = 3.6 - k * 1.6;
+        const al = 0.95 - k * 0.6;
+        a.circle(r.pts[i].x, r.pts[i].y, rad + 1.3).fill({ color: 0xfff8e7, alpha: al * 0.9 });
+        a.circle(r.pts[i].x, r.pts[i].y, rad).fill({ color: INK, alpha: al });
       }
       for (const [id, v] of this.views) v.ring.visible = id === r.firstHit;
     } else {
       for (const v of this.views.values()) v.ring.visible = false;
     }
+    // ねらいの輪はゆっくり回す
+    for (const v of this.views.values()) if (v.ring.visible) v.ring.rotation += dt * 1.6;
     // 上や横に引いている（＝離すと発射しない）ときの案内
     const cancelling = this.pulling && len >= 14 && this.pull.y <= len * 0.2 && !s.done;
     this.hintText.visible = cancelling;
-    if (cancelling) this.hintText.position.set(Math.min(W - 50, Math.max(50, px)), Math.min(this.H - 18, py + 16));
+    if (cancelling) this.hintText.position.set(Math.min(W - 50, Math.max(50, px)), Math.min(this.H - 18, py + 18));
 
-    // HUD（おうちの耐久・つぎの玉）
+    // HUD（おうちの耐久・玉のスロット）
     const h = this.hud;
     h.clear();
-    const hy = this.H - 22;
-    const wBar = 120;
-    const x0 = W - wBar - 16;
-    h.roundRect(x0, hy, wBar, 11, 5).fill({ color: 0x000000, alpha: 0.35 });
+    const hy = this.H - 26;
+    const x0 = 116;
+    const wBar = W - x0 - 14;
     const ratio = Math.max(0, s.baseHp / s.baseMax);
-    h.roundRect(x0, hy, Math.max(0, wBar * ratio), 11, 5).fill(ratio > 0.5 ? 0x7be08a : ratio > 0.25 ? 0xffd166 : 0xe63946);
+    // 紙のラベル
+    h.roundRect(x0, hy, wBar, 14, 7).fill(0xfff8e7).stroke({ width: 2, color: INK });
+    const fillCol = ratio > 0.5 ? 0x8cc46a : ratio > 0.25 ? 0xf6c94c : 0xe0525e;
+    if (ratio > 0) h.roundRect(x0 + 2, hy + 2, Math.max(4, (wBar - 4) * ratio), 10, 5).fill(fillCol);
+    h.roundRect(x0 + 4, hy + 3, Math.max(0, (wBar - 8) * ratio), 3, 1.5).fill({ color: 0xffffff, alpha: 0.45 });
     // 傷ついた直後・残りわずかのときは光らせる
     this.hurtT = Math.max(0, this.hurtT - dt);
     const low = ratio <= 0.25 && !s.done;
     if (this.hurtT > 0 || low) {
-      const a = this.hurtT > 0 ? this.hurtT / 0.6 : 0.35 + 0.35 * Math.sin(performance.now() / 160);
-      h.roundRect(x0 - 2, hy - 2, wBar + 4, 15, 7).stroke({ width: 2.5, color: 0xe63946, alpha: Math.max(0, a) });
+      const al = this.hurtT > 0 ? this.hurtT / 0.6 : 0.35 + 0.35 * Math.sin(performance.now() / 160);
+      h.roundRect(x0 - 3, hy - 3, wBar + 6, 20, 10).stroke({ width: 3, color: 0xe0525e, alpha: Math.max(0, al) });
     }
-    const hpStr = `♥ ${s.baseHp}/${s.baseMax}`;
+    // ハート
+    const hx = x0 - 2;
+    const hcy = hy + 7;
+    const beat = this.hurtT > 0 ? 1 + this.hurtT * 0.4 : 1;
+    h.circle(hx - 4 * beat, hcy - 2 * beat, 4.6 * beat).fill(0xe0525e);
+    h.circle(hx + 4 * beat, hcy - 2 * beat, 4.6 * beat).fill(0xe0525e);
+    h.poly([hx - 8.6 * beat, hcy - 0.5 * beat, hx + 8.6 * beat, hcy - 0.5 * beat, hx, hcy + 9 * beat]).fill(0xe0525e);
+    h.circle(hx - 5 * beat, hcy - 3.5 * beat, 1.5).fill({ color: 0xffffff, alpha: 0.7 });
+    const hpStr = `${s.baseHp}/${s.baseMax}`;
     if (this.hpText.text !== hpStr) this.hpText.text = hpStr;
-    this.hpText.position.set(x0 - 6, hy + 5.5);
-    // 敵がおうちの線に近いときは線を赤く
+    this.hpText.position.set(x0 + wBar / 2, hy + 7);
+    // 敵がおうちの線に近いときはリボンを赤く光らせる
     let danger = false;
     for (const e of s.enemies) if (s.baseY - (e.y + e.r) < DANGER_DIST) danger = true;
     if (danger && !s.done) {
-      const a = 0.35 + 0.3 * Math.sin(performance.now() / 110);
-      h.rect(0, s.baseY - 2, W, 5).fill({ color: 0xe63946, alpha: a });
+      const al = 0.4 + 0.3 * Math.sin(performance.now() / 110);
+      h.rect(0, s.baseY - 5, W, 10).fill({ color: 0xe0525e, alpha: al });
     }
-    // 玉のスロット（えらんでいる玉は大きく、白いふち）
+    // 玉のスロット（木のボタン。えらんでいる玉は大きく、金色のふち）
     for (let i = 0; i < s.loadout.length; i++) {
       const on = s.sel === i;
       const c = this.slotPos(i);
-      const col = BALL_INFO[s.loadout[i]].color;
-      h.circle(c.x, c.y, 19).fill({ color: 0x000000, alpha: on ? 0.32 : 0.18 });
-      h.circle(c.x, c.y, on ? 14 : 10).fill(hex(col)).stroke({ width: on ? 3 : 1.5, color: on ? 0xffffff : mix(col, '#000000', 0.4) });
-      h.circle(c.x - (on ? 4 : 3), c.y - (on ? 5 : 3.5), on ? 3.5 : 2.5).fill({ color: 0xffffff, alpha: 0.55 });
+      h.circle(c.x + 1.5, c.y + 3, 21).fill({ color: INK, alpha: 0.25 });
+      h.circle(c.x, c.y, 21).fill(on ? 0xfff8e7 : 0xe9d6b8).stroke({ width: on ? 3 : 2, color: INK });
+      if (on) h.circle(c.x, c.y, 24.5).stroke({ width: 3, color: 0xf6c94c });
+      this.slotBalls[i].visible = true;
+      this.slotBalls[i].position.set(c.x, c.y);
+      this.slotBalls[i].scale.set(on ? 1.75 : 1.3);
+      this.slotBalls[i].alpha = on ? 1 : 0.8;
     }
     const last = this.slotPos(s.loadout.length - 1);
     const name = BALL_INFO[nextBallKind(s)].name;
     if (this.ballName.text !== name) this.ballName.text = name;
-    this.ballName.position.set(last.x + 18, last.y - 22);
+    this.ballName.position.set(W - 8, last.y - 27);
     // ボス登場の文字
     if (this.bannerT > 0) {
       this.bannerT -= dt;
       this.banner.alpha = Math.min(1, this.bannerT * 2.5);
       this.banner.scale.set(1 + Math.max(0, this.bannerT - 1.5) * 1.5);
+      this.banner.rotation = Math.sin(this.bannerT * 9) * 0.03;
     } else this.banner.alpha = 0;
     // 連続ヒットの表示
     if (this.comboT > 0) {
       this.comboT -= dt;
       this.comboText.alpha = Math.min(1, this.comboT * 3);
       this.comboText.scale.set(1 + Math.max(0, this.comboT - 0.9) * 2.5 + Math.min(0.5, this.comboN * 0.03));
+      this.comboText.rotation = -0.08;
     } else this.comboText.alpha = 0;
   }
 
   // ---------- 演出 ----------
-  private burst(x: number, y: number, n: number, color: number, speed: number, life: number): void {
+  private burst(x: number, y: number, n: number, color: number, speed: number, life: number, tex: Texture = this.dot): void {
     for (let i = 0; i < n; i++) {
       if (this.parts.length > 300) return;
-      const sp = this.partFree.pop() ?? new Sprite(this.dot);
+      const sp = this.partFree.pop() ?? new Sprite(tex);
+      sp.texture = tex;
+      sp.rotation = Math.random() * 6.28;
       sp.anchor.set(0.5);
       sp.tint = color;
       sp.alpha = 1;
@@ -874,8 +881,68 @@ export class Battle {
     }
   }
 
+  /** 当たったときの「パン！」の線（マンガの効果線）。 */
+  private impact(x: number, y: number, big: boolean): void {
+    const g = new Graphics();
+    const n = big ? 8 : 6;
+    const r0 = big ? 10 : 8;
+    const r1 = big ? 22 : 16;
+    const off = Math.random() * 6.28;
+    for (let i = 0; i < n; i++) {
+      const a = off + (i / n) * Math.PI * 2;
+      g.moveTo(Math.cos(a) * r0, Math.sin(a) * r0).lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+    }
+    g.stroke({ width: big ? 3 : 2.4, color: INK, cap: 'round' });
+    g.position.set(x, y);
+    this.layerFx.addChild(g);
+    this.tween(0.18, (k) => {
+      g.scale.set(0.7 + k * 0.6);
+      g.alpha = 1 - k;
+    }, () => g.destroy());
+  }
+
+  /** たおしたときのけむり（ぽふっ）。 */
+  private puff(x: number, y: number, sc: number): void {
+    const g = new Graphics();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      g.circle(Math.cos(a) * 12, Math.sin(a) * 12, 9).fill(0xfff8e7).stroke({ width: 1.6, color: INK, alpha: 0.6 });
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      g.circle(Math.cos(a) * 12, Math.sin(a) * 12, 7.6).fill(0xfff8e7);
+    }
+    g.circle(0, 0, 12).fill(0xfff8e7);
+    g.position.set(x, y);
+    g.scale.set(0.4 * sc);
+    this.layerFx.addChild(g);
+    this.tween(0.38, (k) => {
+      g.scale.set((0.4 + k * 0.9) * sc);
+      g.alpha = 1 - k * k;
+      g.rotation = k * 0.5;
+    }, () => g.destroy());
+  }
+
+  /** 短い動き（k は 0→1）。終わったら done。 */
+  private tween(dur: number, fn: (k: number) => void, done: () => void): void {
+    let t = 0;
+    const tick = (tk: { deltaMS: number }) => {
+      t += tk.deltaMS / 1000;
+      if (this.destroyed) {
+        this.app?.ticker.remove(tick);
+        return;
+      }
+      fn(Math.min(1, t / dur));
+      if (t >= dur) {
+        this.app.ticker.remove(tick);
+        done();
+      }
+    };
+    this.app.ticker.add(tick);
+  }
+
   private shockwave(x: number, y: number, r: number): void {
-    const g = new Graphics().circle(0, 0, r).stroke({ width: 5, color: 0xffd166 });
+    const g = new Graphics().circle(0, 0, r).stroke({ width: 8, color: INK, alpha: 0.5 }).circle(0, 0, r).stroke({ width: 5, color: 0xf6c94c });
     g.position.set(x, y);
     g.scale.set(0.2);
     this.layerFx.addChild(g);
@@ -895,12 +962,20 @@ export class Battle {
 
   private bolt(x1: number, y1: number, x2: number, y2: number): void {
     const g = new Graphics();
-    g.moveTo(x1, y1);
+    const pts = [x1, y1];
     for (let i = 1; i < 5; i++) {
       const t = i / 5;
-      g.lineTo(x1 + (x2 - x1) * t + (Math.random() - 0.5) * 14, y1 + (y2 - y1) * t + (Math.random() - 0.5) * 14);
+      pts.push(x1 + (x2 - x1) * t + (Math.random() - 0.5) * 14, y1 + (y2 - y1) * t + (Math.random() - 0.5) * 14);
     }
-    g.lineTo(x2, y2).stroke({ width: 3, color: 0xffd166 });
+    pts.push(x2, y2);
+    for (const [w, c, al] of [
+      [5, INK, 0.6],
+      [2.5, 0xf6c94c, 1],
+    ] as const) {
+      g.moveTo(pts[0], pts[1]);
+      for (let i = 2; i < pts.length; i += 2) g.lineTo(pts[i], pts[i + 1]);
+      g.stroke({ width: w, color: c, alpha: al, join: 'round', cap: 'round' });
+    }
     this.layerFx.addChild(g);
     let t = 0;
     const tick = (tk: { deltaMS: number }) => {
@@ -922,7 +997,7 @@ export class Battle {
     }
     const t =
       this.textFree.pop() ??
-      new Text({ text: '', style: { fontFamily: 'system-ui, sans-serif', fontWeight: '900', fontSize: 18, fill: 0xffffff, stroke: { color: 0x3a2a20, width: 4 } } });
+      new Text({ text: '', style: { fontFamily: FONT, fontWeight: '900', fontSize: 18, fill: CREAM, stroke: { color: INK, width: 4 } } });
     t.text = str;
     t.style.fill = color;
     t.style.fontSize = Math.round(size);
@@ -951,7 +1026,7 @@ export class Battle {
     if (!el) return { x: W - 50, y: 30 };
     const cr = this.app.canvas.getBoundingClientRect();
     const r = el.getBoundingClientRect();
-    return { x: (r.left + r.width / 2 - cr.left) / this.scale, y: (r.top + r.height / 2 - cr.top - this.offY) / this.scale };
+    return { x: (r.left + r.width / 2 - cr.left - this.offX) / this.scale, y: (r.top + r.height / 2 - cr.top - this.offY) / this.scale };
   }
 
   private updateFx(dt: number): void {

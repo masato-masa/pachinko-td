@@ -1,11 +1,16 @@
 :root {
-  --ink: #5a3a2e;
+  --ink: #4a3228;
   --cream: #fff8e7;
-  --sun: #ffd166;
-  --coral: #ff7f6b;
-  --sky: #cfeeff;
-  --grass: #8fcf7a;
-  --shadow: 0 4px 0 rgba(90, 58, 46, 0.28);
+  --paper: #fbf3e2;
+  --sun: #f6c94c;
+  --coral: #e8806a;
+  --sky: #cde9f6;
+  --grass: #8cc46a;
+  --shadow: 0 4px 0 rgba(74, 50, 40, 0.3);
+  /* 手で切った紙のような、すこし不ぞろいな角 */
+  --cut: 16px 20px 15px 21px / 20px 15px 21px 16px;
+  /* 紙の目 */
+  --grain: radial-gradient(rgba(74, 50, 40, 0.06) 1px, transparent 1.4px);
   font-family: 'Hiragino Maru Gothic ProN', 'Yu Gothic', 'Meiryo', system-ui, sans-serif;
 }
 * {
@@ -20,7 +25,8 @@ body,
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: linear-gradient(#cfeeff, #e9f7d0);
+  background: var(--grain), linear-gradient(#cde9f6, #f3ecd6);
+  background-size: 7px 7px, auto;
   color: var(--ink);
   overscroll-behavior: none;
 }
@@ -52,8 +58,9 @@ button {
 .btn {
   min-height: 52px;
   padding: 0 22px;
-  border-radius: 18px;
-  background: #fff;
+  border-radius: var(--cut);
+  background: var(--grain), var(--cream);
+  background-size: 7px 7px, auto;
   border: 3px solid var(--ink);
   box-shadow: var(--shadow);
   font-weight: 800;
@@ -62,26 +69,27 @@ button {
 }
 .btn:active {
   transform: translateY(3px);
-  box-shadow: 0 1px 0 rgba(90, 58, 46, 0.28);
+  box-shadow: 0 1px 0 rgba(74, 50, 40, 0.3);
 }
 .btn.big {
   min-height: 64px;
   font-size: 22px;
-  background: linear-gradient(#ffe38a, var(--sun));
+  background: radial-gradient(ellipse at 30% 25%, rgba(255, 255, 255, 0.55), transparent 55%), linear-gradient(#fbe08a, var(--sun));
+  letter-spacing: 2px;
 }
 .btn.big small {
   font-size: 14px;
   margin-left: 6px;
 }
 .btn.ghost {
-  background: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 248, 231, 0.6);
   box-shadow: none;
   border-width: 2px;
   min-height: 44px;
   font-size: 15px;
 }
 .btn.reward {
-  background: linear-gradient(#b9f0c4, #7be08a);
+  background: linear-gradient(#cbe8b0, var(--grass));
 }
 .btn:disabled {
   opacity: 0.5;
@@ -89,8 +97,9 @@ button {
 .icon-btn {
   width: 44px;
   height: 44px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.85);
+  border-radius: 14px 16px 13px 17px;
+  background: var(--cream);
+  box-shadow: 0 3px 0 rgba(74, 50, 40, 0.3);
   border: 2px solid var(--ink);
   font-size: 18px;
   font-weight: 900;
@@ -101,8 +110,8 @@ button {
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #fff3b0, #ffd23f 55%, #d99a00);
-  border: 2px solid #b8860b;
+  background: radial-gradient(circle at 35% 30%, #fff3b0, var(--sun) 55%, #c9931e);
+  border: 2px solid var(--ink);
   vertical-align: -3px;
   margin-right: 6px;
 }
@@ -114,8 +123,9 @@ button {
   align-items: center;
   justify-content: center;
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.9);
+  background: var(--cream);
   border: 2px solid var(--ink);
+  box-shadow: 0 3px 0 rgba(74, 50, 40, 0.25);
   font-weight: 900;
   font-variant-numeric: tabular-nums;
 }
@@ -136,30 +146,63 @@ button {
 .title {
   justify-content: space-between;
   align-items: center;
-  background: linear-gradient(#cfeeff 0%, #e9f7d0 70%, #bfe5a0 100%);
+  max-width: none;
+  background:
+    radial-gradient(ellipse 60% 18% at 22% 12%, rgba(255, 255, 255, 0.85), transparent 70%),
+    radial-gradient(ellipse 45% 14% at 80% 22%, rgba(255, 255, 255, 0.75), transparent 70%),
+    radial-gradient(ellipse 90% 30% at 15% 100%, #a3cf86 60%, transparent 61%),
+    radial-gradient(ellipse 80% 26% at 90% 100%, #b6d99a 60%, transparent 61%),
+    var(--grain),
+    linear-gradient(#cde9f6 0%, #eef4dc 75%);
+  background-size: auto, auto, auto, auto, 7px 7px, auto;
+}
+.title > .title-logo,
+.title > .title-menu {
+  width: 100%;
+  max-width: 488px;
 }
 .title-logo {
   text-align: center;
-  margin-top: 6vh;
+  margin-top: 5vh;
+  position: relative;
+}
+/* 絵本の表紙のようなわく */
+.title-logo::before {
+  content: '';
+  position: absolute;
+  inset: 70px 18px -14px;
+  border-radius: var(--cut);
+  background: var(--grain), rgba(255, 248, 231, 0.88);
+  background-size: 7px 7px, auto;
+  border: 3px solid var(--ink);
+  outline: 2px dashed rgba(74, 50, 40, 0.35);
+  outline-offset: -10px;
+  box-shadow: 0 6px 0 rgba(74, 50, 40, 0.25);
+  z-index: -1;
 }
 .title-cat {
   width: 150px;
-  filter: drop-shadow(0 6px 0 rgba(90, 58, 46, 0.2));
+  filter: drop-shadow(0 6px 0 rgba(74, 50, 40, 0.2));
 }
 .title h1 {
   margin: 8px 0 6px;
   font-size: 42px;
   line-height: 1.1;
   letter-spacing: 1px;
-  color: #fff;
-  -webkit-text-stroke: 3px var(--ink);
+  color: var(--coral);
+  -webkit-text-stroke: 7px var(--ink);
   paint-order: stroke fill;
-  text-shadow: 0 5px 0 rgba(90, 58, 46, 0.3);
+  text-shadow: 0 5px 0 rgba(74, 50, 40, 0.3);
 }
 .sub {
-  margin: 0;
-  font-weight: 700;
-  font-size: 14px;
+  display: inline-block;
+  margin: 2px 0 0;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--cream);
+  font-weight: 800;
+  font-size: 13px;
 }
 .title-menu {
   width: 100%;
@@ -179,8 +222,8 @@ button {
 .tab {
   width: 48px;
   height: 40px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.6);
+  border-radius: 14px 16px 6px 6px;
+  background: rgba(255, 248, 231, 0.7);
   border: 2px solid var(--ink);
   font-weight: 900;
 }
@@ -200,9 +243,12 @@ button {
   min-height: 0;
 }
 .cell {
-  border-radius: 18px;
-  background: #fff;
+  border-radius: var(--cut);
+  background: var(--grain), var(--cream);
+  background-size: 7px 7px, auto;
   border: 3px solid var(--ink);
+  outline: 2px dashed rgba(74, 50, 40, 0.28);
+  outline-offset: -8px;
   box-shadow: var(--shadow);
   display: flex;
   flex-direction: column;
@@ -215,16 +261,17 @@ button {
   font-size: 26px;
 }
 .cell .stars {
-  color: #e9a400;
+  color: #d9a21b;
   font-size: 15px;
   letter-spacing: 2px;
 }
 .cell.now {
-  background: linear-gradient(#ffe38a, var(--sun));
+  background: radial-gradient(ellipse at 30% 25%, rgba(255, 255, 255, 0.55), transparent 55%), linear-gradient(#fbe08a, var(--sun));
   animation: bob 1.4s ease-in-out infinite;
 }
 .cell.boss {
-  background: #ffe1dc;
+  background: var(--grain), #f8d6cc;
+  background-size: 7px 7px, auto;
 }
 .cell.lock {
   opacity: 0.45;
@@ -246,7 +293,7 @@ button {
   position: absolute;
   inset: 0;
   touch-action: none;
-  background: linear-gradient(#cfeeff, #e9f7d0);
+  background: #f3ecd6;
 }
 .hud-top {
   position: absolute;
@@ -265,21 +312,26 @@ button {
   flex: 1;
 }
 .wave-name {
+  display: inline-block;
+  margin-bottom: 3px;
+  padding: 1px 10px;
+  border-radius: 999px;
+  background: var(--cream);
+  border: 2px solid var(--ink);
   font-weight: 900;
-  font-size: 13px;
-  text-shadow: 0 0 4px #fff, 0 0 4px #fff;
+  font-size: 12px;
 }
 .wave-bar {
-  height: 10px;
+  height: 11px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.6);
+  background: var(--cream);
   border: 2px solid var(--ink);
   overflow: hidden;
 }
 .wave-bar i {
   display: block;
   height: 100%;
-  background: linear-gradient(#ffb199, var(--coral));
+  background: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.25) 0 4px, transparent 4px 8px), var(--coral);
   transition: width 0.2s;
 }
 
@@ -294,21 +346,27 @@ button {
   pointer-events: none;
   font-weight: 900;
   font-size: 12px;
-  color: #fff;
-  text-shadow: 0 0 3px #e63946, 0 0 3px #e63946;
+  color: var(--cream);
+}
+.boss-bar span {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #c0434e;
+  border: 2px solid var(--ink);
 }
 .boss-gauge {
   flex: 1;
   height: 9px;
   border-radius: 5px;
-  background: rgba(0, 0, 0, 0.35);
+  height: 11px;
+  background: var(--cream);
   border: 2px solid var(--ink);
   overflow: hidden;
 }
 .boss-gauge i {
   display: block;
   height: 100%;
-  background: linear-gradient(#ff7b86, #e63946);
+  background: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.2) 0 4px, transparent 4px 8px), #d9574f;
   transition: width 0.15s;
 }
 
@@ -316,7 +374,7 @@ button {
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(60, 40, 30, 0.45);
+  background: rgba(74, 50, 40, 0.5);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -325,9 +383,13 @@ button {
 }
 .sheet {
   width: min(360px, 100%);
-  background: var(--cream);
+  background: var(--grain), var(--cream);
+  background-size: 7px 7px, auto;
   border: 3px solid var(--ink);
-  border-radius: 24px;
+  outline: 2px dashed rgba(74, 50, 40, 0.3);
+  outline-offset: -10px;
+  border-radius: 24px 28px 22px 30px / 28px 22px 30px 24px;
+  box-shadow: 0 6px 0 rgba(74, 50, 40, 0.3);
   padding: 20px;
   display: flex;
   flex-direction: column;
@@ -350,7 +412,16 @@ button {
 
 /* 強化 */
 .upgrade {
-  background: linear-gradient(#fff3d1, #ffe9b8);
+  max-width: none;
+  background: var(--grain), linear-gradient(#fbf0d6, #f3e0b8);
+  background-size: 7px 7px, auto;
+}
+.upgrade > .bar,
+.upgrade > .scroll {
+  width: 100%;
+  max-width: 488px;
+  margin-left: auto;
+  margin-right: auto;
 }
 .scroll {
   flex: 1;
@@ -365,9 +436,9 @@ button {
 .preview {
   width: 100%;
   height: 150px;
-  background: radial-gradient(#fff, #fff3d1);
+  background: radial-gradient(#fff8e7, #f6e7c4);
   border: 3px solid var(--ink);
-  border-radius: 22px;
+  border-radius: var(--cut);
 }
 .slots {
   display: flex;
@@ -377,8 +448,8 @@ button {
   flex: 1;
   padding: 8px 4px;
   border-radius: 14px;
-  border: 3px solid rgba(90, 58, 46, 0.35);
-  background: #fff;
+  border: 3px solid rgba(74, 50, 40, 0.35);
+  background: var(--cream);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -395,7 +466,8 @@ button {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  border: 2px solid rgba(0, 0, 0, 0.35);
+  border: 2px solid var(--ink);
+  box-shadow: inset -3px -3px 0 rgba(0, 0, 0, 0.12), inset 3px 3px 0 rgba(255, 255, 255, 0.45);
   display: block;
 }
 .balls {
@@ -407,8 +479,8 @@ button {
 .ball {
   text-align: left;
   padding: 10px;
-  border-radius: 14px;
-  background: #fff;
+  border-radius: 14px 17px 13px 18px;
+  background: var(--cream);
   border: 2px solid var(--ink);
   display: grid;
   grid-template-columns: 26px 1fr;
@@ -445,9 +517,9 @@ button {
   gap: 10px;
   padding: 10px 12px;
   margin-top: 8px;
-  border-radius: 18px;
-  background: #fff;
-  border: 3px solid rgba(90, 58, 46, 0.4);
+  border-radius: var(--cut);
+  background: var(--cream);
+  border: 3px solid rgba(74, 50, 40, 0.4);
 }
 .card.can {
   border-color: var(--ink);
@@ -496,8 +568,8 @@ button {
 .buy {
   min-width: 92px;
   height: 52px;
-  border-radius: 16px;
-  background: linear-gradient(#ffe38a, var(--sun));
+  border-radius: 14px 17px 13px 18px;
+  background: linear-gradient(#fbe08a, var(--sun));
   border: 3px solid var(--ink);
   box-shadow: var(--shadow);
   font-weight: 900;
@@ -523,7 +595,9 @@ button {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  background: linear-gradient(#fff3d1, #ffe0a8);
+  max-width: none;
+  background: var(--grain), radial-gradient(ellipse at 50% 30%, #fff8e7, #f3e0b8 75%);
+  background-size: 7px 7px, auto;
   text-align: center;
 }
 .result h1 {
@@ -531,8 +605,8 @@ button {
   font-size: 40px;
 }
 .result h1.win {
-  color: #ff7f6b;
-  -webkit-text-stroke: 2px var(--ink);
+  color: var(--sun);
+  -webkit-text-stroke: 7px var(--ink);
   paint-order: stroke fill;
 }
 .big-stars {
@@ -546,8 +620,9 @@ button {
   display: inline-block;
 }
 .big-stars span.on {
-  color: #ffc22e;
-  -webkit-text-stroke: 3px #b8860b;
+  color: var(--sun);
+  -webkit-text-stroke: 3px var(--ink);
+  paint-order: stroke fill;
 }
 .stat {
   font-weight: 800;
@@ -571,6 +646,9 @@ button {
   font-weight: 800;
   opacity: 0.8;
 }
+.result > * {
+  max-width: 488px;
+}
 .actions {
   width: 100%;
   display: flex;
@@ -591,7 +669,8 @@ button {
   transform: translateX(-50%);
   padding: 4px 12px;
   border-radius: 999px;
-  background: #e63946;
+  background: #c0434e;
+  border: 2px solid var(--ink);
   color: #fff;
   font-size: 12px;
   font-weight: 800;

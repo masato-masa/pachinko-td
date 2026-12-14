@@ -22,24 +22,27 @@ function Preview({ save }: { save: Save }) {
     <svg viewBox="0 0 320 150" className="preview" aria-hidden>
       <defs>
         <radialGradient id="gl" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#ffd166" stopOpacity={0.35 + glow * 0.5} />
-          <stop offset="100%" stopColor="#ffd166" stopOpacity="0" />
+          <stop offset="0%" stopColor="#f6c94c" stopOpacity={0.35 + glow * 0.5} />
+          <stop offset="100%" stopColor="#f6c94c" stopOpacity="0" />
         </radialGradient>
       </defs>
       <circle cx="160" cy="76" r={46 + glow * 26} fill="url(#gl)" />
-      <line x1="160" y1="140" x2="160" y2="104" stroke="#8b5a2b" strokeWidth="11" strokeLinecap="round" />
-      <line x1="160" y1="108" x2="128" y2="84" stroke="#9a6a38" strokeWidth="9" strokeLinecap="round" />
-      <line x1="160" y1="108" x2="192" y2="84" stroke="#9a6a38" strokeWidth="9" strokeLinecap="round" />
-      <line x1="128" y1="84" x2="160" y2="124" stroke="#fff2cc" strokeWidth={band} strokeLinecap="round" />
-      <line x1="192" y1="84" x2="160" y2="124" stroke="#fff2cc" strokeWidth={band} strokeLinecap="round" />
-      <ellipse cx="160" cy="125" rx="13" ry="9" fill="#7a4b2a" stroke="#4a2c14" strokeWidth="2" />
+      <line x1="160" y1="140" x2="160" y2="104" stroke="#4a3228" strokeWidth="15" strokeLinecap="round" />
+      <line x1="160" y1="108" x2="128" y2="84" stroke="#4a3228" strokeWidth="13" strokeLinecap="round" />
+      <line x1="160" y1="108" x2="192" y2="84" stroke="#4a3228" strokeWidth="13" strokeLinecap="round" />
+      <line x1="160" y1="140" x2="160" y2="104" stroke="#a8723d" strokeWidth="11" strokeLinecap="round" />
+      <line x1="160" y1="108" x2="128" y2="84" stroke="#a8723d" strokeWidth="9" strokeLinecap="round" />
+      <line x1="160" y1="108" x2="192" y2="84" stroke="#a8723d" strokeWidth="9" strokeLinecap="round" />
+      <line x1="128" y1="84" x2="160" y2="124" stroke="#c8553d" strokeWidth={band} strokeLinecap="round" />
+      <line x1="192" y1="84" x2="160" y2="124" stroke="#c8553d" strokeWidth={band} strokeLinecap="round" />
+      <ellipse cx="160" cy="125" rx="13" ry="9" fill="#8a5a32" stroke="#4a3228" strokeWidth="2" />
       {Array.from({ length: n }, (_, i) => {
         const a = ((i - (n - 1) / 2) * 12 * Math.PI) / 180;
         const d = 44 + l.speed * 2;
         return (
           <g key={i}>
-            <line x1="160" y1="118" x2={160 + Math.sin(a) * d} y2={118 - Math.cos(a) * d} stroke="#fff" strokeOpacity="0.8" strokeDasharray="2 7" strokeWidth="3" strokeLinecap="round" />
-            <circle cx="160" cy="117" r="8" fill="#ff8fa3" stroke="#a8445a" strokeWidth="2" />
+            <line x1="160" y1="118" x2={160 + Math.sin(a) * d} y2={118 - Math.cos(a) * d} stroke="#4a3228" strokeOpacity="0.7" strokeDasharray="2 7" strokeWidth="3" strokeLinecap="round" />
+            <circle cx="160" cy="117" r="8" fill="#f59aae" stroke="#4a3228" strokeWidth="2" />
           </g>
         );
       })}
