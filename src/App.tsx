@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { fresh, load, persist, type Save } from './core/save';
 import { STAGES, stageDef } from './core/stages';
 import { statsOf } from './core/upgrades';
@@ -49,18 +49,34 @@ export function App() {
     };
   }, []);
 
+  // ボタンを押したら必ず音を返す（ニャンドクの installUiSounds と同じ考え）。
+  // 自分で別の音を鳴らすボタン（買う・撃つなど）は data-sfx="off" を付けて外す
+  useEffect(() => {
+    const f = (e: MouseEvent) => {
+      const el = (e.target as Element | null)?.closest?.('button, a');
+      if (!el || el.closest('[data-sfx="off"]') || (el as HTMLButtonElement).disabled) return;
+      sfx.click();
+    };
+    document.addEventListener('click', f, true);
+    return () => document.removeEventListener('click', f, true);
+  }, []);
+
   // バナーはタイトル画面だけ
   useEffect(() => {
     if (screen.k === 'title') void showBanner();
     else void hideBanner();
   }, [screen.k]);
 
-  if (!save) return <div className="boot" />;
+  if (!save)
+    return (
+      <div className="boot">
+        <img src={`${import.meta.env.BASE_URL}cats/normal.png`} alt="" />
+        <p>じゅんびちゅう…</p>
+      </div>
+    );
 
-  const go = (s: Screen) => {
-    sfx.click();
-    setScreen(s);
-  };
+  const go = (s: Screen) => setScreen(s);
+  const setSettings = (p: Partial<Save['settings']>) => update((s) => ({ ...s, settings: { ...s.settings, ...p } }));
 
   const onEnd = (idx: number, r: BattleResult) => {
     const first = save.stars[idx] === 0;
@@ -77,10 +93,11 @@ export function App() {
 
   return (
     <div className="app">
+      <MotionConfig reducedMotion="user">
       <AnimatePresence mode="wait">
         <motion.div key={screen.k === 'battle' ? 'battle' + screen.idx : screen.k} className="wrap" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, pointerEvents: 'none' }} transition={{ duration: 0.18 }}>
         {screen.k === 'title' && (
-          <Title key="title" save={save} onPlay={() => go({ k: 'stages' })} onUpgrade={() => go({ k: 'upgrade', back: 'title' })} onSettings={(p) => update((s) => ({ ...s, settings: { ...s.settings, ...p } }))} />
+          <Title key="title" save={save} onResume={(idx) => go({ k: 'battle', idx })} onPlay={() => go({ k: 'stages' })} onUpgrade={() => go({ k: 'upgrade', back: 'title' })} onSettings={setSettings} />
         )}
         {screen.k === 'stages' && (
           <StageSelect key="stages" save={save} onBack={() => go({ k: 'title' })} onUpgrade={() => go({ k: 'upgrade', back: 'stages' })} onPick={(idx) => go({ k: 'battle', idx })} />
@@ -94,6 +111,8 @@ export function App() {
             loadout={save.loadout}
             onEnd={(r) => onEnd(screen.idx, r)}
             onQuit={() => go({ k: 'stages' })}
+            save={save}
+            onSettings={setSettings}
           />
         )}
         {screen.k === 'result' && (
@@ -117,6 +136,7 @@ export function App() {
         )}
         </motion.div>
       </AnimatePresence>
+      </MotionConfig>
     </div>
   );
 }

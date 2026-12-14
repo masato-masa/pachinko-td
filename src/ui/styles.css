@@ -52,6 +52,21 @@ button {
 .boot {
   position: fixed;
   inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 800;
+}
+.boot img {
+  width: 96px;
+  animation: boot-hop 0.85s ease-in-out infinite;
+}
+@keyframes boot-hop {
+  50% {
+    transform: translateY(-12px);
+  }
 }
 
 /* ボタン */
@@ -234,6 +249,47 @@ img.coin {
   font-weight: 800;
   font-size: 13px;
 }
+.title-top {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 12px);
+  right: 14px;
+  display: flex;
+  gap: 8px;
+  z-index: 3;
+}
+.round-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--cream);
+  border: 3px solid var(--ink);
+  box-shadow: 0 3px 0 rgba(74, 50, 40, 0.3);
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  font-weight: 900;
+  padding: 0;
+}
+.round-btn img {
+  width: 28px;
+  height: 28px;
+  pointer-events: none;
+}
+.round-btn:active {
+  transform: translateY(2px) scale(0.94);
+  box-shadow: 0 1px 0 rgba(74, 50, 40, 0.3);
+}
+.btn.big .resume-sub {
+  display: block;
+  margin: -2px 0 0;
+  font-size: 13px;
+  letter-spacing: 0;
+  opacity: 0.75;
+}
+.stars-sub {
+  margin-left: 8px;
+  font-size: 14px;
+}
 .title-menu {
   width: 100%;
   display: flex;
@@ -271,7 +327,7 @@ img.coin {
 }
 .tab {
   width: 48px;
-  height: 40px;
+  height: 44px;
   border-radius: 14px 16px 6px 6px;
   background: rgba(255, 248, 231, 0.7);
   border: 2px solid var(--ink);
@@ -451,9 +507,94 @@ img.coin {
   align-items: center;
   font-weight: 800;
 }
-.row input {
-  width: 24px;
-  height: 24px;
+.row {
+  min-height: 44px;
+}
+/* 入切スイッチ（ニャンドクの .switch と同じ形。色はこのゲームの色） */
+.switch {
+  position: relative;
+  width: 52px;
+  height: 30px;
+  flex: none;
+  border-radius: 999px;
+  border: 2px solid var(--ink);
+  background: #d8cbb8;
+  transition: background-color 0.18s;
+}
+.switch[aria-checked='true'] {
+  background: var(--grass);
+}
+.switch::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 60px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+.switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: var(--cream);
+  border: 2px solid var(--ink);
+  transition: transform 0.18s;
+}
+.switch[aria-checked='true']::after {
+  transform: translateX(22px);
+}
+.switch:active::after {
+  width: 26px;
+}
+.sheet-note {
+  margin: -4px 0 0;
+  font-size: 12px;
+  text-align: center;
+  opacity: 0.75;
+}
+/* 遊び方（ページ送り。スクロールしない） */
+.help-dots {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-top: -4px;
+}
+.help-dots i {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(74, 50, 40, 0.25);
+}
+.help-dots i.on {
+  background: var(--coral);
+}
+.help-page h3 {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+.help-page ul {
+  margin: 0;
+  padding-left: 1.2em;
+  display: grid;
+  gap: 8px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.help-page {
+  min-height: 200px;
+}
+.help-nav {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.help-nav .btn {
+  min-height: 48px;
 }
 
 /* 強化 */
@@ -581,6 +722,20 @@ img.coin {
   font-size: 12px;
   font-weight: 800;
 }
+.slot.empty {
+  border-style: dashed;
+  opacity: 0.8;
+}
+.slot-empty {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 2px dashed rgba(74, 50, 40, 0.4);
+  font-size: 12px;
+  font-weight: 800;
+}
 .slot.on {
   border-color: var(--ink);
   box-shadow: 0 0 0 3px var(--sun);
@@ -623,7 +778,7 @@ img.coin {
 }
 .ball small {
   grid-area: d;
-  font-size: 11px;
+  font-size: 12px;
   opacity: 0.8;
 }
 .ball em {
@@ -659,7 +814,7 @@ img.coin {
 }
 .card-name small {
   font-weight: 700;
-  font-size: 11px;
+  font-size: 12px;
   opacity: 0.7;
   margin-left: 4px;
 }
@@ -811,6 +966,14 @@ img.coin {
   gap: 10px;
   margin-top: 10px;
 }
+.actions-row {
+  display: flex;
+  gap: 8px;
+}
+.actions-row .btn {
+  flex: 1 1 0;
+  padding: 0 6px;
+}
 
 .wrap {
   position: fixed;
@@ -844,10 +1007,21 @@ img.coin {
 .btn.test-btn {
   align-self: center;
   width: auto;
-  min-height: 34px;
+  min-height: 44px;
   padding: 4px 18px;
   font-size: 13px;
   background: transparent;
   border-style: dashed;
   opacity: 0.75;
+}
+
+/* 端末で「視差効果を減らす」がオンのとき（ニャンドクと同じ） */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

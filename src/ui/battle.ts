@@ -21,6 +21,9 @@ import {
   type StageDef,
 } from '../core/sim';
 import { BALL_INFO } from '../core/stages';
+
+/** 端末で「視差効果を減らす」がオンなら、ゆれ・上下のゆらゆらをやめる */
+const REDUCED_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 import { haptic, prefs, sfx } from './audio';
 import { BALL_ART, ENEMY_COLOR, INK } from './art';
 import { art, artSprite, bgMeta, loadArt, loadBgMeta } from './sprites';
@@ -184,6 +187,9 @@ export class Battle {
   queued: { dx: number; dy: number; p01: number } | null = null; // 先行入力した発射
   hpText!: Text;
   hintText!: Text;
+  /** 1-1 だけ：パチンコの上に出す「うちかた」。最初の1発でけす（遊びながら覚える） */
+  guide: Text | null = null;
+  guideT = 0;
   banner!: Text;
   bannerT = 0;
   hurtT = 0; // おうちが傷ついた直後（耐久バーを赤く光らせる）
@@ -281,7 +287,7 @@ export class Battle {
     this.layerTop.addChild(this.ballName);
     this.hpText = new Text({
       text: '',
-      style: { fontSize: 11, fontWeight: '900', fill: CREAM, stroke: { color: INK, width: 3 }, fontFamily: FONT },
+      style: { fontSize: 12, fontWeight: '900', fill: CREAM, stroke: { color: INK, width: 3 }, fontFamily: FONT },
     });
     this.hpText.anchor.set(0.5, 0.5);
     this.layerTop.addChild(this.hpText);
@@ -292,6 +298,14 @@ export class Battle {
     this.hintText.anchor.set(0.5, 0);
     this.hintText.visible = false;
     this.layerTop.addChild(this.hintText);
+    if (this.o.stage.index === 0) {
+      this.guide = new Text({
+        text: 'ゴムを下にひいて\nはなすと 玉がとぶ',
+        style: { fontSize: 16, fontWeight: '900', fill: CREAM, stroke: { color: INK, width: 5 }, fontFamily: FONT, align: 'center', lineHeight: 22 },
+      });
+      this.guide.anchor.set(0.5, 1);
+      this.layerTop.addChild(this.guide);
+    }
     this.banner = new Text({
       text: '',
       style: { fontSize: 34, fontWeight: '900', fill: 0xfff8e7, stroke: { color: 0xc0434e, width: 8 }, fontFamily: FONT },
@@ -520,6 +534,10 @@ export class Battle {
 
   private shoot(dx: number, dy: number, p01: number): void {
     if (!fire(this.s, dx, dy, p01)) return;
+    if (this.guide) {
+      this.guide.destroy();
+      this.guide = null;
+    }
     sfx.release(p01);
     haptic(p01 > 0.9 ? 'medium' : 'light');
     if (prefs.shake) this.shake = Math.max(this.shake, 2 + p01 * 2);
@@ -544,6 +562,7 @@ export class Battle {
     this.drawSling(dt);
     this.updateFx(dt);
     // 画面の揺れ
+    if (REDUCED_MOTION) this.shake = 0;
     this.shake *= 0.86;
     if (this.shake < 0.05) this.shake = 0;
     this.world.position.set(this.offX + (Math.random() - 0.5) * this.shake * this.scale, this.offY + (Math.random() - 0.5) * this.shake * this.scale);
@@ -1093,6 +1112,11 @@ export class Battle {
   }
 
   private updateFx(dt: number): void {
+    if (this.guide) {
+      this.guideT += dt;
+      const bob = REDUCED_MOTION ? 0 : Math.sin(this.guideT * 3) * 4;
+      this.guide.position.set(this.s.sling.x, this.s.sling.y - 64 + bob);
+    }
     for (let i = this.parts.length - 1; i >= 0; i--) {
       const p = this.parts[i];
       p.life -= dt;

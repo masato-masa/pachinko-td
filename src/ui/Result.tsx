@@ -84,33 +84,37 @@ export function Result({ data, gold, hasNext, onDouble, onNext, onRetry, onUpgra
         {doubled && <small className="x2">×2！</small>}
       </div>
       <div className="have">もちお金 {fmt(total)}</div>
+      {/* 主ボタンは 1 つだけ。ほかは同じ大きさの控えめなボタンを横に並べる（Apple の指針: 目立つボタンは 1〜2 個） */}
       <div className="actions">
         {rewardedAvailable && !doubled && data.gold > 0 && (
           <motion.button className="btn reward" whileTap={{ scale: 0.95 }} onClick={() => void double()} disabled={busy}>
             広告を見て ×2
           </motion.button>
         )}
-        {data.win && hasNext && (
+        {data.win && hasNext ? (
           <motion.button className="btn big" whileTap={{ scale: 0.95 }} onClick={onNext}>
             つぎへ
           </motion.button>
-        )}
-        {!data.win && (
-          <motion.button className="btn big" whileTap={{ scale: 0.95 }} onClick={onRetry}>
-            もういちど
+        ) : (
+          <motion.button className="btn big" whileTap={{ scale: 0.95 }} onClick={data.win ? onStages : onRetry}>
+            {data.win ? 'ステージいちらん' : 'もういちど'}
           </motion.button>
         )}
-        <button className="btn" onClick={onUpgrade}>
-          パチンコをきたえる
-        </button>
-        {data.win && (
-          <button className="btn ghost" onClick={onRetry}>
-            もういちど
+        <div className="actions-row">
+          {data.win && (
+            <button className="btn ghost" onClick={onRetry}>
+              もういちど
+            </button>
+          )}
+          <button className="btn ghost" onClick={onUpgrade}>
+            きたえる
           </button>
-        )}
-        <button className="btn ghost" onClick={onStages}>
-          ステージいちらん
-        </button>
+          {!(data.win && !hasNext) && (
+            <button className="btn ghost" onClick={onStages}>
+              いちらん
+            </button>
+          )}
+        </div>
       </div>
     </motion.div>
   );

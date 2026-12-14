@@ -3,8 +3,9 @@ import { motion } from 'motion/react';
 import type { BallKind, StageDef, Stats } from '../core/sim';
 import { WORLD_NAMES } from '../core/stages';
 import { Battle, type BattleResult, type Hud } from './battle';
-import { sfx } from './audio';
 import { Art } from './ArtImg';
+import type { Save } from '../core/save';
+import { HelpSheet, SettingRows } from './Sheets';
 
 interface Props {
   stage: StageDef;
@@ -12,14 +13,18 @@ interface Props {
   loadout: BallKind[];
   onEnd: (r: BattleResult) => void;
   onQuit: () => void;
+  /** 一時停止の中で音などを切りかえるため */
+  save: Save;
+  onSettings: (p: Partial<Save['settings']>) => void;
 }
 
-export function BattleScreen({ stage, stats, loadout, onEnd, onQuit }: Props) {
+export function BattleScreen({ stage, stats, loadout, onEnd, onQuit, save, onSettings }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const goldEl = useRef<HTMLSpanElement>(null);
   const battle = useRef<Battle | null>(null);
   const [hud, setHud] = useState<Hud>({ kills: 0, total: stage.spawns.length, cleared: 0, waves: stage.spawns.length, baseHp: stats.baseHp, baseMax: stats.baseHp, boss: null });
   const [paused, setPaused] = useState(false);
+  const [help, setHelp] = useState(false);
   const endRef = useRef(onEnd);
   endRef.current = onEnd;
 
@@ -57,7 +62,6 @@ export function BattleScreen({ stage, stats, loadout, onEnd, onQuit }: Props) {
   }, []);
 
   const pause = (p: boolean) => {
-    sfx.click();
     setPaused(p);
     battle.current?.setPaused(p);
   };
@@ -95,19 +99,26 @@ export function BattleScreen({ stage, stats, loadout, onEnd, onQuit }: Props) {
           </div>
         </div>
       )}
-      {paused && (
+      {paused && !help && (
         <div className="overlay">
           <motion.div className="sheet" initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}>
             <h2>いちじていし</h2>
             <button className="btn big" onClick={() => pause(false)}>
               つづける
             </button>
+            {/* 戦闘中でも遊び方と音の入切を見られるように（タイトルまで戻らなくてよい） */}
+            <SettingRows save={save} onSettings={onSettings} />
+            <button className="btn ghost" onClick={() => setHelp(true)}>
+              あそびかた
+            </button>
             <button className="btn ghost" onClick={onQuit}>
               やめる
             </button>
+            <p className="sheet-note">やめると、この面で集めたお金はもらえません。</p>
           </motion.div>
         </div>
       )}
+      {paused && help && <HelpSheet onClose={() => setHelp(false)} />}
     </motion.div>
   );
 }

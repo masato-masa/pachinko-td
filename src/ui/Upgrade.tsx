@@ -101,7 +101,7 @@ function Card({ def, save, update }: { def: UpDef; save: Save; update: Props['up
           )}
         </motion.div>
       </div>
-      <button className={'buy' + (can ? '' : ' off')} disabled={maxed} onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop} onContextMenu={(e) => e.preventDefault()}>
+      <button className={'buy' + (can ? '' : ' off')} data-sfx="off" disabled={maxed} onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop} onContextMenu={(e) => e.preventDefault()}>
         {maxed ? 'MAX' : can ? <>¥{fmt(c)}</> : <>あと¥{fmt(c - save.gold)}</>}
       </button>
     </motion.div>
@@ -114,7 +114,6 @@ export function Upgrade({ save, update, onBack }: Props) {
   const [tab, setTab] = useState<'power' | 'balls'>('power');
   const assign = (k: BallKind) => {
     if (!save.balls.includes(k)) return;
-    sfx.click();
     update((s) => {
       const lo = s.loadout.slice();
       // ほかのスロットに同じ玉があれば入れかえる（同じ玉が 2 つ並ぶと、戦闘ではスロットが減るだけになる）
@@ -153,10 +152,10 @@ export function Upgrade({ save, update, onBack }: Props) {
         </div>
       </div>
       <div className="up-tabs">
-        <button className={'up-tab' + (tab === 'power' ? ' on' : '')} onClick={() => (sfx.click(), setTab('power'))}>
+        <button className={'up-tab' + (tab === 'power' ? ' on' : '')} onClick={() => setTab('power')}>
           つよさ
         </button>
-        <button className={'up-tab' + (tab === 'balls' ? ' on' : '')} onClick={() => (sfx.click(), setTab('balls'))}>
+        <button className={'up-tab' + (tab === 'balls' ? ' on' : '')} onClick={() => setTab('balls')}>
           玉
         </button>
       </div>
@@ -166,19 +165,23 @@ export function Upgrade({ save, update, onBack }: Props) {
           <Preview save={save} />
           <h3>戦闘にもっていく玉（戦闘中にタップで切りかえ）</h3>
           <div className="slots">
-            {save.loadout.map((k, i) => (
-              <button key={i} className={'slot' + (i === slot ? ' on' : '')} onClick={() => setSlot(i)}>
-                <Art n={k} className="ball-ic" />
-                <span>{BALL_INFO[k].name}</span>
-              </button>
-            ))}
+            {save.loadout.map((k, i) => {
+              // 同じ玉が前のスロットにあれば、ここは空き（戦闘では 1 つにまとめる）。同じ絵が 3 つ並んで見えていた
+              const empty = save.loadout.indexOf(k) !== i;
+              return (
+                <button key={i} className={'slot' + (i === slot ? ' on' : '') + (empty ? ' empty' : '')} onClick={() => setSlot(i)}>
+                  {empty ? <span className="slot-empty">あき</span> : <Art n={k} className="ball-ic" />}
+                  <span>{empty ? '玉をえらぶ' : BALL_INFO[k].name}</span>
+                </button>
+              );
+            })}
           </div>
           <div className="balls">
             {BALL_ORDER.map((k) => {
               const own = save.balls.includes(k);
               const info = BALL_INFO[k];
               return (
-                <button key={k} className={'ball' + (own ? '' : ' locked')} onClick={() => (own ? assign(k) : buyBall(k))}>
+                <button key={k} className={'ball' + (own ? '' : ' locked')} data-sfx={own ? undefined : 'off'} onClick={() => (own ? assign(k) : buyBall(k))}>
                   <Art n={k} className="ball-ic" />
                   <b>{info.name}</b>
                   <small>{info.desc}</small>
