@@ -1,4 +1,6 @@
-# 品質の基準（ニャンドク基準）
+# 品質の基準（ニャンドク基準）— 点検表の上の層
+
+> 外部の基準（Apple HIG・Game Accessibility Guidelines・Game Studios）と合わせた点検表は [quality-bar.md](quality-bar.md)。ここはその上の層「うちの作り方」。
 
 ニャンドク（masato-masa/nyandoku、App Store 配信中）を「ここまでできていれば人に見せてよい」線として書き出したもの。
 2026-12-14 に nyandoku の `src/App.tsx`・`src/ui/Home.tsx`・`src/ui/Sheets.tsx`・`src/core/sfx.ts`・
