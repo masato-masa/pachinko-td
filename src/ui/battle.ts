@@ -584,7 +584,10 @@ export class Battle {
     if (REDUCED_MOTION) this.shake = 0;
     this.shake *= 0.86;
     if (this.shake < 0.05) this.shake = 0;
-    this.world.position.set(this.offX + (Math.random() - 0.5) * this.shake * this.scale, this.offY + (Math.random() - 0.5) * this.shake * this.scale);
+    // 揺れは背景より上の層だけを動かす。全体を動かすと、画面の端に背景の外側（白い帯）が見えるため
+    const sx = (Math.random() - 0.5) * this.shake;
+    const sy = (Math.random() - 0.5) * this.shake;
+    for (const l of [this.layerE, this.layerB, this.layerFx, this.layerTop]) l.position.set(sx, sy);
     // 猫の表情
     if (this.cat) {
       this.catT -= dt;
