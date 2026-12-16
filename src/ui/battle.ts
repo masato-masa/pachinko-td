@@ -1282,15 +1282,15 @@ export class Battle {
   private installQaKeys(): void {
     const key = (e: KeyboardEvent) => {
       const s = this.s;
-      if (e.key === 'h') {
+      if (e.key === 'h' || e.key === 'b') {
         if (!this.pulling) {
           this.pulling = true;
           this.startX = s.sling.x;
           this.startY = s.sling.y;
-          // いちばんおうちに近い敵をねらう（いなければ少し右上）
-          const t = s.enemies.reduce<(typeof s.enemies)[number] | null>((a, en) => (!a || en.y > a.y ? en : a), null);
-          const ax = t ? t.x - s.sling.x : 26;
-          const ay = t ? t.y - s.sling.y : -112;
+          // h: いちばんおうちに近い敵をねらう（いなければ少し右上）。b: 右の壁へ斜めにねらう（壁で跳ねる倍率の点検用）
+          const t = e.key === 'h' ? s.enemies.reduce<(typeof s.enemies)[number] | null>((a, en) => (!a || en.y > a.y ? en : a), null) : null;
+          const ax = t ? t.x - s.sling.x : e.key === 'b' ? 100 : 26;
+          const ay = t ? t.y - s.sling.y : e.key === 'b' ? -70 : -112;
           const al = Math.hypot(ax, ay) || 1;
           this.pull = { x: (-ax / al) * 112, y: (-ay / al) * 112 };
         } else {
