@@ -676,8 +676,9 @@ export class Battle {
         case 'wall': {
           sfx.wall(e.walls);
           // 壁に当たったところで、その場で「×1.3」とはじける（上から流れない）
-          const lx = Math.min(W - 24, Math.max(24, e.x));
-          const ly = Math.min(this.H - 120, Math.max(16, e.y));
+          // 文字が画面の外に切れないよう、壁から内側へずらす
+          const lx = Math.min(W - 34, Math.max(34, e.x));
+          const ly = Math.min(this.H - 120, Math.max(22, e.y));
           this.popText(lx, ly, `×${e.mul.toFixed(1)}`, bounceColor(e.mul), 15 + Math.min(6, e.walls * 1.2));
           break;
         }
@@ -919,7 +920,7 @@ export class Battle {
         const t = this.aimLabel(li++);
         t.text = `×${w.mul.toFixed(1)}`;
         t.style.fill = col;
-        t.position.set(Math.min(W - 20, Math.max(20, w.x + (w.x < W / 2 ? 16 : w.x > W / 2 + 1 ? -16 : 0))), Math.max(12, w.y + (w.y < 20 ? 14 : -12)));
+        t.position.set(Math.min(W - 30, Math.max(30, w.x)), Math.max(14, w.y + (w.y < 20 ? 16 : -13)));
         t.visible = true;
       }
       for (let i = li; i < this.aimLabels.length; i++) this.aimLabels[i].visible = false;

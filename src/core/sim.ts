@@ -219,7 +219,8 @@ export function selectBall(s: State, i: number): boolean {
 }
 
 export function canFire(s: State): boolean {
-  return !s.done && s.reloadT <= 0;
+  // 連射の残りを出しきるまでは次を撃たない（そうてんが最速でも連射が途中で切れないように）
+  return !s.done && s.reloadT <= 0 && !s.burst;
 }
 
 /** pull: 引いた量（0〜1）、(dx,dy): 発射方向の単位ベクトル。出た玉の数を返す。 */
