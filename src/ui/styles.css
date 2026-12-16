@@ -135,25 +135,6 @@ img.coin {
   height: 22px;
   vertical-align: middle;
 }
-.cell .stars {
-  display: flex;
-  gap: 2px;
-  align-items: center;
-  height: 16px;
-}
-.cell .stars img.st {
-  width: 15px;
-  height: 15px;
-  filter: grayscale(1) opacity(0.35);
-}
-.cell .stars img.st.on {
-  filter: none;
-}
-.cell .stars img.st.lock-ic {
-  filter: none;
-  width: 18px;
-  height: 18px;
-}
 .boss-ic {
   width: 28px;
   height: 28px;
@@ -318,37 +299,62 @@ img.coin {
   }
 }
 
-/* 一覧 */
-.stages .tabs {
-  display: flex;
-  gap: 8px;
-  justify-content: center;
-  margin-bottom: 14px;
-}
-.tab {
-  width: 48px;
-  height: 44px;
-  border-radius: 14px 16px 6px 6px;
-  background: rgba(255, 248, 231, 0.7);
-  border: 2px solid var(--ink);
-  font-weight: 900;
-}
-.tab.on {
-  background: var(--sun);
-}
-.tab:disabled {
-  opacity: 0.5;
-}
-.grid {
+/* 一覧（縦のリスト。いちばん下が 1 面） */
+.slist {
   flex: 1;
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  grid-template-rows: repeat(5, 1fr);
-  gap: 10px;
-  margin-bottom: 12px;
   min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  margin: 0 -6px 12px;
+  padding: 0 6px 8px;
+  scrollbar-width: none;
 }
-.cell {
+.slist::-webkit-scrollbar {
+  display: none;
+}
+.sworld {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 14px;
+}
+.sw-name {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 7px 12px;
+  border-radius: 12px;
+  border: 2px solid var(--ink);
+  background: var(--grain), var(--paper);
+  background-size: 7px 7px, auto;
+  box-shadow: var(--shadow);
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sworld.lock .sw-name {
+  opacity: 0.6;
+}
+.sw-no {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--sun);
+  border: 2px solid var(--ink);
+  font-size: 14px;
+}
+.srow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  padding: 0 14px;
   border-radius: var(--cut);
   background: var(--grain), var(--cream);
   background-size: 7px 7px, auto;
@@ -356,27 +362,65 @@ img.coin {
   outline: 2px dashed rgba(74, 50, 40, 0.28);
   outline-offset: -8px;
   box-shadow: var(--shadow);
+  margin-right: 22px;
+}
+/* 少しずつ左右にずらして、のぼっていく道にする */
+.srow.odd {
+  margin-right: 0;
+  margin-left: 22px;
+}
+.sr-no {
+  font-size: 24px;
+  min-width: 46px;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.sr-name {
+  flex: 1;
+  text-align: left;
+  font-weight: 800;
+  font-size: 14px;
+  opacity: 0.7;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-height: 0;
+  gap: 4px;
 }
-.cell b {
-  font-size: 26px;
+.srow .boss-ic {
+  width: 22px;
+  height: 22px;
 }
-.cell.now {
+.srow.now {
   background: radial-gradient(ellipse at 30% 25%, rgba(255, 255, 255, 0.55), transparent 55%), linear-gradient(#fbe08a, var(--sun));
   animation: bob 1.4s ease-in-out infinite;
 }
-.cell.boss {
+.srow.boss {
   background: var(--grain), #f8d6cc;
   background-size: 7px 7px, auto;
 }
-.cell.lock {
+.srow.boss.now {
+  background: radial-gradient(ellipse at 30% 25%, rgba(255, 255, 255, 0.55), transparent 55%), linear-gradient(#fbe08a, var(--sun));
+}
+.srow.lock {
   opacity: 0.45;
   box-shadow: none;
+}
+.srow .stars {
+  display: flex;
+  gap: 2px;
+  align-items: center;
+}
+.srow .stars img.st {
+  width: 17px;
+  height: 17px;
+  filter: grayscale(1) opacity(0.35);
+}
+.srow .stars img.st.on {
+  filter: none;
+}
+.srow .stars img.st.lock-ic {
+  filter: none;
+  width: 18px;
+  height: 18px;
 }
 @keyframes bob {
   50% {
@@ -832,6 +876,26 @@ img.coin {
 }
 .pips i.on {
   background: var(--coral);
+}
+/* 段階が多い強化は、点の代わりに 1 本のバー */
+.pips.meter {
+  position: relative;
+  height: 9px;
+  border-radius: 5px;
+  background: #e8dcc4;
+  align-items: center;
+}
+.pips.meter i.on {
+  height: 9px;
+  border-radius: 5px;
+}
+.pips.meter span {
+  position: absolute;
+  right: 4px;
+  top: -14px;
+  font-size: 10px;
+  font-weight: 800;
+  color: #8a7a66;
 }
 .delta {
   font-size: 15px;

@@ -28,7 +28,7 @@ function play(idx: number, lv: Levels, skill: number, rnd: () => number, loadout
         const dy = Math.sin(ang);
         const sp = 380 + (s.stats.speed - 380) * pull;
         const r = preview(s, dx * sp, dy * sp, 2, 1.6);
-        const sc = r.hits + rnd() * 0.5;
+        const sc = r.score + rnd() * 0.5;
         if (sc > best.sc) best = { sc, dx, dy, pull };
       }
       fire(s, best.dx, best.dy, best.pull);
@@ -47,7 +47,7 @@ function run(skill: number, seed: number, verbose: boolean) {
   let fails = 0;
   const rows: string[] = [];
   let stuck = 0;
-  while (cleared < STAGES && plays < 600) {
+  while (cleared < STAGES && plays < 1500) {
     // 買う: 買える中でいちばん安いものを繰り返す（玉の数は費用が高いので自然に後回し）
     for (;;) {
       let pick = -1;

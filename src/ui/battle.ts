@@ -13,6 +13,7 @@ import {
   selectBall,
   step,
   addEnemy,
+  bounceMul,
   MIN_SPEED,
   type BallKind,
   type Enemy,
@@ -21,13 +22,21 @@ import {
   type Stats,
   type StageDef,
 } from '../core/sim';
-import { BALL_INFO } from '../core/stages';
+import { BALL_INFO, BG_TINT, bgOf } from '../core/stages';
 import { testMode } from '../core/testmode';
 import { haptic, prefs, sfx } from './audio';
 import { BALL_ART, ENEMY_COLOR, INK } from './art';
 import { art, artSprite, bgMeta, loadArt, loadBgMeta } from './sprites';
 
 const COIN_SIZE = 15;
+/** バウンド倍率の色（×1.3 は黄みのオレンジ → ×2.0 は赤みのオレンジ） */
+function bounceColor(mul: number): number {
+  const k = Math.max(0, Math.min(1, (mul - 1.3) / 0.7));
+  const r = 0xff;
+  const g = Math.round(0xc8 - k * (0xc8 - 0x6a));
+  const b = Math.round(0x4a - k * (0x4a - 0x2e));
+  return (r << 16) | (g << 8) | b;
+}
 
 /** 端末で「視差効果を減らす」がオンなら、ゆれ・上下のゆらゆらをやめる */
 const REDUCED_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -160,7 +169,9 @@ export class Battle {
   parts: Particle[] = [];
   partFree: Sprite[] = [];
   coins: Coin[] = [];
-  texts: { t: Text; life: number; vy: number }[] = [];
+  texts: { t: Text; life: number; vy: number; pop?: number; max?: number }[] = [];
+  /** 狙い線の上に出す「×1.3」などの倍率（使い回す） */
+  aimLabels: Text[] = [];
   textFree: Text[] = [];
   dot!: Texture;
   starTex!: Texture;
@@ -353,7 +364,8 @@ export class Battle {
   }
 
   private drawBg(): void {
-    const world = this.o.stage.world;
+    const world = bgOf(this.o.stage.world);
+    const tint = BG_TINT[this.o.stage.world] ?? 0xffffff;
     const bgTex = art('bg' + world) ?? art('bg0');
     if (bgTex) {
       // 画像（幅 W）の赤いリボンを「おうちの線」(baseY) に合わせる。足りない上のぶんは、画像の最上段の色でうめる
@@ -376,6 +388,10 @@ export class Battle {
       const row = new Sprite(rowTex);
       row.width = W;
       row.height = topH;
+      // 6 ワールド目からは同じ絵に色をかけて、夕方・夜などにする
+      fill.tint = tint;
+      row.tint = tint;
+      bg.tint = tint;
       this.layerBg.addChild(fill, row, bg);
     }
     // 横長の画面で、はみ出した飾りが見えないように切りとる
@@ -630,7 +646,9 @@ export class Battle {
           if (v) v.sq = 1;
           this.impact(e.x, e.y, e.dmg >= this.o.stats.power * 1.5);
           const big = e.dmg >= this.o.stats.power * 1.5;
-          this.floatText(e.x, e.y - 8, String(e.dmg), e.front ? 0xdfe7ee : big ? 0xffd166 : 0xffffff, 15 + Math.min(12, Math.log2(e.dmg + 1) * 1.5));
+          // 壁で跳ねてから当てた数字はオレンジ（倍率が高いほど少し大きい）
+          const col = e.front ? 0xdfe7ee : e.mul > 1 ? bounceColor(e.mul) : big ? 0xffd166 : 0xffffff;
+          this.floatText(e.x, e.y - 8, String(e.dmg), col, 15 + Math.min(12, Math.log2(e.dmg + 1) * 1.5) + (e.mul > 1 ? (e.mul - 1) * 6 : 0));
           if (e.front) sfx.shield();
           else sfx.hit(e.combo);
           haptic('light');
@@ -655,8 +673,16 @@ export class Battle {
           }
           break;
         }
-        case 'wall':
-          sfx.wall();
+        case 'wall': {
+          sfx.wall(e.walls);
+          // 壁に当たったところで、その場で「×1.3」とはじける（上から流れない）
+          const lx = Math.min(W - 24, Math.max(24, e.x));
+          const ly = Math.min(this.H - 120, Math.max(16, e.y));
+          this.popText(lx, ly, `×${e.mul.toFixed(1)}`, bounceColor(e.mul), 15 + Math.min(6, e.walls * 1.2));
+          break;
+        }
+        case 'burst':
+          sfx.burst();
           break;
         case 'leak':
           this.hurtT = 0.6;
@@ -764,7 +790,9 @@ export class Battle {
       if (tp.length > 1) {
         this.trails.moveTo(tp[0].x, tp[0].y);
         for (let i = 1; i < tp.length; i++) this.trails.lineTo(tp[i].x, tp[i].y);
-        this.trails.stroke({ width: 6, color: BALL_ART[b.kind].fill, alpha: 0.4, cap: 'round', join: 'round' });
+        // 壁で跳ねるほど、軌跡が太く・オレンジになる（いま何倍かが見てわかる）
+        if (b.walls > 0) this.trails.stroke({ width: 6 + Math.min(5, b.walls * 1.2), color: bounceColor(bounceMul(b.walls)), alpha: 0.55, cap: 'round', join: 'round' });
+        else this.trails.stroke({ width: 6, color: BALL_ART[b.kind].fill, alpha: 0.4, cap: 'round', join: 'round' });
       }
     }
     for (const [id, g] of this.bviews) {
@@ -882,9 +910,23 @@ export class Battle {
         a.circle(r.pts[i].x, r.pts[i].y, rad + 1.3).fill({ color: 0xfff8e7, alpha: al * 0.9 });
         a.circle(r.pts[i].x, r.pts[i].y, rad).fill({ color: INK, alpha: al });
       }
+      // 壁で跳ねるところに丸と倍率（どの角度なら何倍で当たるかを考えられるように）
+      let li = 0;
+      for (const w of r.walls) {
+        if (li >= 6) break;
+        const col = bounceColor(w.mul);
+        a.circle(w.x, w.y, 6.5).fill({ color: 0xfff8e7, alpha: 0.9 }).stroke({ width: 2.5, color: col });
+        const t = this.aimLabel(li++);
+        t.text = `×${w.mul.toFixed(1)}`;
+        t.style.fill = col;
+        t.position.set(Math.min(W - 20, Math.max(20, w.x + (w.x < W / 2 ? 16 : w.x > W / 2 + 1 ? -16 : 0))), Math.max(12, w.y + (w.y < 20 ? 14 : -12)));
+        t.visible = true;
+      }
+      for (let i = li; i < this.aimLabels.length; i++) this.aimLabels[i].visible = false;
       for (const [id, v] of this.views) v.ring.visible = id === r.firstHit;
     } else {
       for (const v of this.views.values()) v.ring.visible = false;
+      for (const t of this.aimLabels) t.visible = false;
     }
     // ねらいの輪はゆっくり回す
     for (const v of this.views.values()) if (v.ring.visible) v.ring.rotation += dt * 1.6;
@@ -1098,6 +1140,28 @@ export class Battle {
     this.app.ticker.add(tick);
   }
 
+  private aimLabel(i: number): Text {
+    while (this.aimLabels.length <= i) {
+      const t = new Text({ text: '', style: { fontFamily: FONT, fontWeight: '900', fontSize: 13, fill: CREAM, stroke: { color: INK, width: 4 } } });
+      t.anchor.set(0.5);
+      t.visible = false;
+      this.layerTop.addChild(t);
+      this.aimLabels.push(t);
+    }
+    return this.aimLabels[i];
+  }
+
+  /** その場ではじけて消える文字（動かない）。壁の倍率に使う */
+  private popText(x: number, y: number, str: string, color: number, size: number): void {
+    this.floatText(x, y, str, color, size);
+    const e = this.texts[this.texts.length - 1];
+    e.vy = 0;
+    e.pop = 0.6;
+    e.max = 0.6;
+    e.life = 0.6;
+    e.t.position.set(x, y);
+  }
+
   private floatText(x: number, y: number, str: string, color: number, size: number): void {
     if (this.texts.length > 26) {
       const old = this.texts.shift()!;
@@ -1170,6 +1234,11 @@ export class Battle {
       t.t.y += t.vy * dt;
       t.vy *= 0.94;
       t.t.alpha = Math.min(1, t.life * 3);
+      if (t.pop !== undefined && t.max) {
+        // はじめにぽんと大きく出て、すぐ元の大きさにもどる
+        const k = 1 - t.life / t.max;
+        t.t.scale.set(k < 0.15 ? 0.6 + (k / 0.15) * 0.75 : Math.max(1, 1.35 - (k - 0.15) * 2));
+      } else t.t.scale.set(1);
       if (t.life <= 0) {
         t.t.visible = false;
         this.textFree.push(t.t);

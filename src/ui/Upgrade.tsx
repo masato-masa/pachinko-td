@@ -19,7 +19,7 @@ interface Props {
 function Preview({ save }: { save: Save }) {
   const l = save.levels;
   const n = 1 + l.multi;
-  const glow = l.power / 18;
+  const glow = Math.min(1, l.power / 30);
   const kind = save.loadout[0] ?? 'yarn';
   return (
     <div className="preview" aria-hidden>
@@ -27,8 +27,8 @@ function Preview({ save }: { save: Save }) {
       <Art n="sling" className="pv-sling" />
       <Art n="pouch" className="pv-pouch" />
       {Array.from({ length: n }, (_, i) => {
-        const deg = (i - (n - 1) / 2) * 14;
-        return <Art key={i} n={kind} className="pv-ball" style={{ transform: `translate(-50%, 0) rotate(${deg}deg) translateY(${-(34 + l.speed * 3)}px)` }} />;
+        // 玉の数がふえても同じ向きに縦に並んで飛ぶ（連射）
+        return <Art key={i} n={kind} className="pv-ball" style={{ transform: `translate(-50%, 0) translateY(${-(34 + l.speed * 3) + i * 26}px)`, opacity: 1 - i * 0.18 }} />;
       })}
     </div>
   );
@@ -86,11 +86,20 @@ function Card({ def, save, update }: { def: UpDef; save: Save; update: Props['up
         <div className="card-name">
           {def.name} <small>{def.desc}</small>
         </div>
-        <div className="pips">
-          {Array.from({ length: def.max }, (_, i) => (
-            <i key={i} className={i < lv ? 'on' : ''} />
-          ))}
-        </div>
+        {def.max > 15 ? (
+          <div className="pips meter" aria-label={`${lv} / ${def.max}`}>
+            <i className="on" style={{ width: `${(lv / def.max) * 100}%` }} />
+            <span>
+              {lv}/{def.max}
+            </span>
+          </div>
+        ) : (
+          <div className="pips">
+            {Array.from({ length: def.max }, (_, i) => (
+              <i key={i} className={i < lv ? 'on' : ''} />
+            ))}
+          </div>
+        )}
         <motion.div key={bump} className="delta" initial={{ scale: 1.25 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 500, damping: 18 }}>
           {def.fmt(lv)}
           {!maxed && (

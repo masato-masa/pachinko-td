@@ -154,8 +154,13 @@ export const sfx = {
   shield(): void {
     play('conflict', semis(6), 0.6, 0, 'shield');
   },
-  wall(): void {
-    play('cross', semis(-4), 0.45, 0, 'wall');
+  /** 壁に当たった音。当たった回数が増えるほど少しずつ高くなる */
+  wall(n = 1): void {
+    play('cross', semis(-4 + Math.min(9, (n - 1) * 1.5)), 0.45, 0, 'wall');
+  },
+  /** 玉の数が 2 以上のとき、続けて出る 2 発目以降（はじめの 1 発より軽く） */
+  burst(): void {
+    play('cat', semis(-3), 0.55, 0, 'burst');
   },
   kill(big: boolean): void {
     play('cross', semis(big ? -10 : 2), big ? 1.6 : 1.1, 0, 'kill');

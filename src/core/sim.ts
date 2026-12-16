@@ -54,14 +54,16 @@ export interface Ball {
   vy: number;
   life: number;
   bounces: number;
+  walls: number; // 壁（左・右・上）に当たった回数。バウンドボーナスの元
   hitT: Record<number, number>; // 敵 id → 次に当たれる時刻（連続ヒットの防止）
 }
 
 export type Ev =
   | { t: 'launch'; x: number; y: number; power: number }
-  | { t: 'hit'; x: number; y: number; dmg: number; enemy: number; ball: BallKind; combo: number; front: boolean }
+  | { t: 'hit'; x: number; y: number; dmg: number; enemy: number; ball: BallKind; combo: number; front: boolean; mul: number }
   | { t: 'kill'; x: number; y: number; kind: EnemyKind; r: number; gold: number; big: boolean }
-  | { t: 'wall'; x: number; y: number }
+  | { t: 'wall'; x: number; y: number; walls: number; mul: number }
+  | { t: 'burst'; x: number; y: number }
   | { t: 'leak'; x: number; y: number; dmg: number }
   | { t: 'chain'; x1: number; y1: number; x2: number; y2: number }
   | { t: 'boom'; x: number; y: number; r: number }
@@ -87,7 +89,7 @@ export interface SpawnDef {
 
 export interface StageDef {
   index: number; // 0 始まり（全体）
-  world: number; // 0〜4
+  world: number; // 0〜9
   no: number; // ワールド内 1〜10
   hpScale: number;
   spawns: SpawnDef[];
@@ -121,7 +123,23 @@ export interface State {
   sel: number; // 今えらんでいる玉のスロット（プレイヤーがタップで切りかえる）
   events: Ev[];
   combo: number; // 直近 1 発の連続ヒット数（音階用。発射ごとに数える）
+  burst: null | { left: number; vx: number; vy: number; kind: BallKind; next: number }; // 玉の数が 2 以上のとき、同じ向きで続けて出す残り
 }
+
+// ---- バウンドボーナス（バランスの調整口。npm run sim で確かめる） ----
+/** 壁に 1 回当たったときの倍率。 */
+export const BOUNCE_FIRST = 1.3;
+/** 2 回目から 1 回ごとに足す倍率。 */
+export const BOUNCE_STEP = 0.1;
+/** 倍率の上限（壁を行き来するだけで際限なく強くならないように）。 */
+export const BOUNCE_MAX = 2;
+/** 壁に当たった回数 → ダメージの倍率（0 回 ×1、1 回 ×1.3、2 回 ×1.4 …）。 */
+export function bounceMul(walls: number): number {
+  if (walls <= 0) return 1;
+  return Math.min(BOUNCE_MAX, Math.round((BOUNCE_FIRST + BOUNCE_STEP * (walls - 1)) * 10) / 10);
+}
+/** 玉の数が 2 以上のときの、続けて出る玉の間の秒。 */
+export const BURST_GAP = 0.09;
 
 export const MIN_SPEED = 380;
 export const MAX_PULL = 95;
@@ -155,6 +173,7 @@ export function create(stage: StageDef, stats: Stats, loadout: BallKind[], H: nu
     sel: 0,
     events: [],
     combo: 0,
+    burst: null,
   };
 }
 
@@ -208,28 +227,21 @@ export function fire(s: State, dx: number, dy: number, pull01: number): number {
   if (!canFire(s)) return 0;
   const sp = MIN_SPEED + (s.stats.speed - MIN_SPEED) * Math.min(1, Math.max(0, pull01));
   const n = s.stats.multi;
-  const spread = (9 * Math.PI) / 180;
-  const base = Math.atan2(dy, dx);
   const kind = nextBallKind(s);
-  for (let i = 0; i < n; i++) {
-    const a = base + (i - (n - 1) / 2) * spread;
-    s.balls.push({
-      id: s.nextId++,
-      kind,
-      x: s.sling.x,
-      y: s.sling.y,
-      vx: Math.cos(a) * sp,
-      vy: Math.sin(a) * sp,
-      life: 0,
-      bounces: 0,
-      hitT: {},
-    });
-  }
+  const vx = dx * sp;
+  const vy = dy * sp;
+  // 玉の数が 2 以上でも横に広げず、同じ向き・同じ軌道で「パン、パン」と続けて出す
+  addBall(s, kind, vx, vy);
+  s.burst = n > 1 ? { left: n - 1, vx, vy, kind, next: BURST_GAP } : null;
   s.shotIdx++;
   s.reloadT = s.stats.reload;
   s.combo = 0;
   s.events.push({ t: 'launch', x: s.sling.x, y: s.sling.y, power: pull01 });
   return n;
+}
+
+function addBall(s: State, kind: BallKind, vx: number, vy: number): void {
+  s.balls.push({ id: s.nextId++, kind, x: s.sling.x, y: s.sling.y, vx, vy, life: 0, bounces: 0, walls: 0, hitT: {} });
 }
 
 /** 玉ごとの調整値（バランスの調整口）。dmg = ちからに掛ける倍率。 */
@@ -242,16 +254,16 @@ export const BALL_K = {
 };
 
 function ballDamage(s: State, b: Ball): number {
-  return s.stats.power * BALL_K[b.kind].dmg;
+  return s.stats.power * BALL_K[b.kind].dmg * bounceMul(b.walls);
 }
 
-function damage(s: State, e: Enemy, dmg: number, x: number, y: number, ball: BallKind, front: boolean): void {
+function damage(s: State, e: Enemy, dmg: number, x: number, y: number, ball: BallKind, front: boolean, mul = 1): void {
   if (e.hp <= 0 || e.grace > 0) return;
   const d = Math.max(1, Math.round(dmg));
   e.hp -= d;
   e.flash = 0.12;
   s.combo++;
-  s.events.push({ t: 'hit', x, y, dmg: d, enemy: e.id, ball, combo: s.combo, front });
+  s.events.push({ t: 'hit', x, y, dmg: d, enemy: e.id, ball, combo: s.combo, front, mul });
   if (e.hp <= 0) kill(s, e);
 }
 
@@ -276,7 +288,8 @@ function hitEnemy(s: State, b: Ball, e: Enemy, nx: number, ny: number): void {
   let dmg = ballDamage(s, b) * (front ? 0.35 : 1);
   const px = e.x + nx * e.r;
   const py = e.y + ny * e.r;
-  damage(s, e, dmg, px, py, b.kind, front);
+  const mul = bounceMul(b.walls);
+  damage(s, e, dmg, px, py, b.kind, front, mul);
   if (b.kind === 'ice') e.slow = BALL_K.ice.slowT;
   if (b.kind === 'bell') {
     let best: Enemy | null = null;
@@ -292,7 +305,7 @@ function hitEnemy(s: State, b: Ball, e: Enemy, nx: number, ny: number): void {
     if (best) {
       s.events.push({ t: 'chain', x1: e.x, y1: e.y, x2: best.x, y2: best.y });
       dmg = ballDamage(s, b) * BALL_K.bell.chain;
-      damage(s, best, dmg, best.x, best.y, b.kind, false);
+      damage(s, best, dmg, best.x, best.y, b.kind, false, mul);
     }
   }
   if (b.kind === 'bomb') {
@@ -300,10 +313,16 @@ function hitEnemy(s: State, b: Ball, e: Enemy, nx: number, ny: number): void {
     s.events.push({ t: 'boom', x: e.x, y: e.y, r: R });
     for (const o of s.enemies) {
       if (o === e || o.hp <= 0) continue;
-      if ((o.x - e.x) ** 2 + (o.y - e.y) ** 2 < (R + o.r) ** 2) damage(s, o, s.stats.power * BALL_K.bomb.area, o.x, o.y, b.kind, false);
+      if ((o.x - e.x) ** 2 + (o.y - e.y) ** 2 < (R + o.r) ** 2) damage(s, o, s.stats.power * BALL_K.bomb.area * mul, o.x, o.y, b.kind, false, mul);
     }
     b.life = 999; // 消す
   }
+}
+
+function wallHit(s: State, b: Ball, x: number, y: number): void {
+  b.bounces++;
+  b.walls++;
+  s.events.push({ t: 'wall', x, y, walls: b.walls, mul: bounceMul(b.walls) });
 }
 
 function stepBall(s: State, b: Ball, h: number): void {
@@ -315,19 +334,16 @@ function stepBall(s: State, b: Ball, h: number): void {
   if (b.x < r) {
     b.x = r;
     b.vx = Math.abs(b.vx) * 0.96;
-    b.bounces++;
-    s.events.push({ t: 'wall', x: 0, y: b.y });
+    wallHit(s, b, 0, b.y);
   } else if (b.x > W - r) {
     b.x = W - r;
     b.vx = -Math.abs(b.vx) * 0.96;
-    b.bounces++;
-    s.events.push({ t: 'wall', x: W, y: b.y });
+    wallHit(s, b, W, b.y);
   }
   if (b.y < r) {
     b.y = r;
     b.vy = Math.abs(b.vy) * 0.96;
-    b.bounces++;
-    s.events.push({ t: 'wall', x: b.x, y: 0 });
+    wallHit(s, b, b.x, 0);
   }
   for (const e of s.enemies) {
     if (e.hp <= 0 || e.grace > 0) continue;
@@ -381,6 +397,19 @@ export function step(s: State, dtRaw: number): void {
     const d = sp[s.spawnIdx++];
     const e = addEnemy(s, d.kind, d.x, -ENEMY[d.kind].r);
     s.events.push({ t: 'spawn', x: e.x, y: e.y });
+  }
+
+  // 続けて出る玉（同じ向き・同じ軌道）
+  const bu = s.burst;
+  if (bu) {
+    bu.next -= dt;
+    if (bu.next <= 0) {
+      addBall(s, bu.kind, bu.vx, bu.vy);
+      s.events.push({ t: 'burst', x: s.sling.x, y: s.sling.y });
+      bu.left--;
+      bu.next += BURST_GAP;
+      if (bu.left <= 0) s.burst = null;
+    }
   }
 
   // 玉（サブステップ）
@@ -467,6 +496,10 @@ export interface PreviewResult {
   pts: { x: number; y: number }[];
   firstHit: number | null;
   hits: number;
+  /** 壁に当たる点と、そのあとの倍率（狙い線に「×1.3」を出す） */
+  walls: { x: number; y: number; mul: number }[];
+  /** 当たる敵ごとの倍率の合計（いくつの敵に、どれだけ強く当たるか。シミュレーターの狙いにも使う） */
+  score: number;
 }
 
 /** 狙い線: 今の敵の位置を止めたものとして、玉の経路を先読みする。bounces 回の跳ね返りまで。
@@ -480,6 +513,9 @@ export function preview(s: State, vx: number, vy: number, maxBounces: number, ma
   const h = 1 / 240;
   const r = BALL_R;
   let hits = 0;
+  let score = 0;
+  let wallN = 0;
+  const walls: { x: number; y: number; mul: number }[] = [];
   const through = new Set<number>(); // てつ玉がもう通りぬけた敵
   for (let i = 0; i * h < maxT; i++) {
     vy += GRAV * h;
@@ -489,15 +525,18 @@ export function preview(s: State, vx: number, vy: number, maxBounces: number, ma
       x = r;
       vx = Math.abs(vx) * 0.96;
       bounces++;
+      walls.push({ x, y, mul: bounceMul(++wallN) });
     } else if (x > W - r) {
       x = W - r;
       vx = -Math.abs(vx) * 0.96;
       bounces++;
+      walls.push({ x, y, mul: bounceMul(++wallN) });
     }
     if (y < r) {
       y = r;
       vy = Math.abs(vy) * 0.96;
       bounces++;
+      walls.push({ x, y, mul: bounceMul(++wallN) });
     }
     for (const e of s.enemies) {
       const dx = x - e.x;
@@ -509,15 +548,20 @@ export function preview(s: State, vx: number, vy: number, maxBounces: number, ma
             through.add(e.id);
             if (firstHit === null) firstHit = e.id;
             hits++;
+            score += bounceMul(wallN);
           }
           continue;
         }
         if (kind === 'bomb') {
           if (firstHit === null) firstHit = e.id;
           // 爆風に入る敵も数える
-          for (const o of s.enemies) if ((o.x - e.x) ** 2 + (o.y - e.y) ** 2 < (BALL_K.bomb.R + o.r) ** 2) hits++;
+          for (const o of s.enemies)
+            if ((o.x - e.x) ** 2 + (o.y - e.y) ** 2 < (BALL_K.bomb.R + o.r) ** 2) {
+              hits++;
+              score += bounceMul(wallN);
+            }
           pts.push({ x, y });
-          return { pts, firstHit, hits };
+          return { pts, firstHit, hits, walls, score };
         }
         const d = Math.sqrt(dx * dx + dy * dy) || 0.001;
         const nx = dx / d;
@@ -531,11 +575,12 @@ export function preview(s: State, vx: number, vy: number, maxBounces: number, ma
         }
         if (firstHit === null) firstHit = e.id;
         hits++;
+        score += bounceMul(wallN);
         bounces++;
       }
     }
     if (i % 3 === 0) pts.push({ x, y });
     if (bounces > maxBounces || y > s.H) break;
   }
-  return { pts, firstHit, hits };
+  return { pts, firstHit, hits, walls, score };
 }

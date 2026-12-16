@@ -4,7 +4,7 @@ import { Preferences } from '@capacitor/preferences';
 import type { BallKind } from './sim';
 import { isNativeApp } from '../native/platform';
 import { ZERO_LEVELS, type Levels } from './upgrades';
-import { BALL_ORDER } from './stages';
+import { BALL_ORDER, STAGES } from './stages';
 import { TEST_GOLD, TEST_LOADOUT, testMode } from './testmode';
 
 export interface Save {
@@ -27,7 +27,7 @@ export function fresh(): Save {
     levels: { ...ZERO_LEVELS },
     balls: ['yarn'],
     loadout: ['yarn', 'yarn', 'yarn'],
-    stars: new Array(50).fill(0),
+    stars: new Array(STAGES).fill(0),
     settings: { sound: true, bgm: true, haptics: true, shake: true },
     clears: 0,
   };
@@ -51,7 +51,10 @@ async function loadRaw(): Promise<Save> {
     const o = JSON.parse(raw) as Partial<Save> | null;
     if (!o || o.v !== 1) return fresh();
     const f = fresh();
-    return { ...f, ...o, levels: { ...f.levels, ...o.levels }, settings: { ...f.settings, ...o.settings } } as Save;
+    // 面がふえても前の記録はそのまま（足りないぶんは 0 でうめる）
+    const stars = Array.isArray(o.stars) ? o.stars.slice(0, STAGES).map((x) => (typeof x === 'number' ? x : 0)) : f.stars;
+    while (stars.length < STAGES) stars.push(0);
+    return { ...f, ...o, stars, levels: { ...f.levels, ...o.levels }, settings: { ...f.settings, ...o.settings } } as Save;
   } catch {
     return fresh();
   }
