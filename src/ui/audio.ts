@@ -158,9 +158,17 @@ export const sfx = {
   wall(n = 1): void {
     play('cross', semis(-4 + Math.min(9, (n - 1) * 1.5)), 0.45, 0, 'wall');
   },
-  /** 玉の数が 2 以上のとき、続けて出る 2 発目以降（はじめの 1 発より軽く） */
-  burst(): void {
-    play('cat', semis(-3), 0.55, 0, 'burst');
+  /** 敵が弾を撃った音（小さく低く。何発も重なっても耳ざわりにならない大きさ） */
+  enemyFire(): void {
+    play('cross', semis(-14), 0.32, 0, 'efire');
+  },
+  /** 敵の弾を撃ち落とした音（高く軽い） */
+  pop(): void {
+    play('cat', semis(9), 0.6, 0, 'pop');
+  },
+  /** 敵が帰っていった音 */
+  escape(): void {
+    play('cross', semis(-9), 0.35, 0, 'escape');
   },
   kill(big: boolean): void {
     play('cross', semis(big ? -10 : 2), big ? 1.6 : 1.1, 0, 'kill');
@@ -172,8 +180,9 @@ export const sfx = {
   boom(): void {
     play('conflict', semis(-12), 1.4, 0, 'boom');
   },
-  leak(): void {
-    play('conflict', semis(-4), 1.1, 0, 'leak');
+  /** 敵の弾がおうちに届いた音 */
+  hurt(): void {
+    play('conflict', semis(-4), 1.1, 0, 'hurt');
   },
   win(): void {
     play('win', 1, 1, 0, 'win');

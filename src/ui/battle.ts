@@ -9,12 +9,11 @@ import {
   create,
   fire,
   nextBallKind,
-  preview,
   selectBall,
   step,
   addEnemy,
   bounceMul,
-  MIN_SPEED,
+  ENEMY,
   type BallKind,
   type Enemy,
   type Ev,
@@ -47,7 +46,9 @@ export interface BattleResult {
   kills: number;
   total: number;
   hpRatio: number;
-  leaked: number;
+  hurt: number; // おうちに届いた敵の弾
+  escaped: number; // 倒せずに帰っていった敵
+  popped: number; // 撃ち落とした敵の弾
 }
 
 export interface Hud {
@@ -67,8 +68,12 @@ const TAP_SLOP = 10;
 
 /** 発射の先行入力: 装てん中に離しても、残りがこの秒数以内なら装てんしだい撃つ。 */
 const FIRE_BUFFER = 0.25;
-/** おうちの線からこの距離まで来た敵に赤い輪を出す。 */
-const DANGER_DIST = 90;
+/** 敵の弾がおうちのこの距離まで来たら、おうちの線を赤く光らせる。 */
+const DANGER_DIST = 110;
+/** 撃つ前の予告（赤い輪）を出す秒。 */
+const TELL_T = 0.5;
+/** 敵の弾の見た目の大きさ（直径・論理 px）。 */
+const SHOT_SIZE = 17;
 
 export interface BattleOpts {
   host: HTMLElement;
@@ -84,7 +89,6 @@ interface EView {
   c: Container;
   body: Sprite;
   bar: Graphics;
-  ring: Graphics;
   warn: Graphics;
   sq: number;
   hp: number;
@@ -114,25 +118,12 @@ function makeEnemyView(e: Enemy): EView {
   const c = new Container();
   const r = e.r;
   const body = artSprite(e.kind, r * 2.16);
-  // ねらっている敵の目じるし（点線の輪）
-  const ring = new Graphics();
-  for (const [w, col] of [
-    [4, 0xffffff],
-    [2, INK],
-  ] as const) {
-    for (let i = 0; i < 12; i++) {
-      const a0 = (i / 12) * Math.PI * 2;
-      ring.moveTo(Math.cos(a0) * (r + 7), Math.sin(a0) * (r + 7)).arc(0, 0, r + 7, a0, a0 + 0.32);
-    }
-    ring.stroke({ width: w, color: col, cap: 'round' });
-  }
-  ring.visible = false;
-  // おうちの線に近づいた敵の赤い輪（あぶない）
+  // もうすぐ弾を撃つ敵の赤い輪（予告。これを見て先に落とせる）
   const warn = new Graphics().circle(0, 0, r + 5).stroke({ width: 4, color: 0xe0525e, alpha: 0.95 });
   warn.visible = false;
   const bar = new Graphics();
-  c.addChild(warn, body, ring, bar);
-  return { c, body, bar, ring, warn, sq: 0, hp: e.hp, ph: (e.id * 1.7) % 6.28 };
+  c.addChild(warn, body, bar);
+  return { c, body, bar, warn, sq: 0, hp: e.hp, ph: (e.id * 1.7) % 6.28 };
 }
 
 const SLING_H = 70; // パチンコの木の画像の高さ（論理 px）
@@ -161,17 +152,16 @@ export class Battle {
   slotBalls: Sprite[] = [];
   heartSpr: Sprite | null = null;
   slingTips = { lx: 0, rx: 0, ty: 0 };
-  aim = new Graphics();
   hud = new Graphics();
   views = new Map<number, EView>();
   bviews = new Map<number, Sprite>();
+  /** 敵の弾（id → 絵） */
+  sviews = new Map<number, Sprite>();
   trailPts = new Map<number, { x: number; y: number }[]>();
   parts: Particle[] = [];
   partFree: Sprite[] = [];
   coins: Coin[] = [];
   texts: { t: Text; life: number; vy: number; pop?: number; max?: number }[] = [];
-  /** 狙い線の上に出す「×1.3」などの倍率（使い回す） */
-  aimLabels: Text[] = [];
   textFree: Text[] = [];
   dot!: Texture;
   starTex!: Texture;
@@ -284,7 +274,7 @@ export class Battle {
     }
     this.layerB.addChild(this.trails);
     this.setupSling();
-    this.layerTop.addChild(this.touch, this.aim, this.bandBack, this.slingWood, this.bandFront, this.pouchSpr, this.sling, this.pouchBall, this.hud);
+    this.layerTop.addChild(this.touch, this.bandBack, this.slingWood, this.bandFront, this.pouchSpr, this.sling, this.pouchBall, this.hud);
     for (const k of this.s.loadout) {
       const sb = artSprite(k, 28);
       this.slotBalls.push(sb);
@@ -319,7 +309,7 @@ export class Battle {
     this.layerTop.addChild(this.hintText);
     if (this.o.stage.index === 0) {
       this.guide = new Text({
-        text: 'ゴムを下にひいて\nはなすと 玉がとぶ',
+        text: 'ゴムを下にひいて\nはなすと 玉がとぶ\n敵の弾も うちおとせる',
         style: { fontSize: 16, fontWeight: '900', fill: CREAM, stroke: { color: INK, width: 5 }, fontFamily: FONT, align: 'center', lineHeight: 22 },
       });
       this.guide.anchor.set(0.5, 1);
@@ -633,7 +623,7 @@ export class Battle {
     if (this.ended) return;
     this.ended = true;
     const s = this.s;
-    this.o.onEnd({ win: s.done === 'win', gold: s.gold, kills: s.kills, total: s.total, hpRatio: s.baseHp / s.baseMax, leaked: s.leaked });
+    this.o.onEnd({ win: s.done === 'win', gold: s.gold, kills: s.kills, total: s.total, hpRatio: s.baseHp / s.baseMax, hurt: s.hurt, escaped: s.escaped, popped: s.popped });
   }
 
   private handleEvents(evs: Ev[]): void {
@@ -644,19 +634,13 @@ export class Battle {
           hits++;
           const v = this.findView(e.enemy);
           if (v) v.sq = 1;
-          this.impact(e.x, e.y, e.dmg >= this.o.stats.power * 1.5);
-          const big = e.dmg >= this.o.stats.power * 1.5;
-          // 壁で跳ねてから当てた数字はオレンジ（倍率が高いほど少し大きい）
-          const col = e.front ? 0xdfe7ee : e.mul > 1 ? bounceColor(e.mul) : big ? 0xffd166 : 0xffffff;
-          this.floatText(e.x, e.y - 8, String(e.dmg), col, 15 + Math.min(12, Math.log2(e.dmg + 1) * 1.5) + (e.mul > 1 ? (e.mul - 1) * 6 : 0));
-          if (e.front) sfx.shield();
-          else sfx.hit(e.combo);
+          this.impact(e.x, e.y, false);
+          // 1 発で倒れない（かたい・ボス・力不足）ときだけここに来る。数字は出さず、効き目は体力のバーで見せる
+          if (e.front) {
+            sfx.shield();
+            this.popText(e.x, e.y - 10, 'カキン', 0xdfe7ee, 14);
+          } else sfx.hit(e.combo);
           haptic('light');
-          if (e.combo >= 3) {
-            this.comboN = e.combo;
-            this.comboT = 1.1;
-            this.comboText.text = `×${e.combo}`;
-          }
           break;
         }
         case 'kill': {
@@ -666,7 +650,17 @@ export class Battle {
           sfx.kill(e.big);
           haptic(e.big ? 'heavy' : 'medium');
           if (prefs.shake) this.shake = Math.max(this.shake, e.big ? 7 : 2.5);
-          if (e.big) this.stopT = 0.06; // ヒットストップは撃破か大ダメージだけ
+          if (e.big) this.stopT = 0.06; // ヒットストップは大きい敵を倒したときだけ
+          // 壁で跳ねてから倒した・1 発で何体も倒したときは、お金の倍率をその場に出す
+          if (e.mul > 1 || e.chain >= 2) {
+            const label = e.chain >= 2 ? `${e.chain}体目！` : `×${e.mul.toFixed(1)}`;
+            this.popText(Math.min(W - 34, Math.max(34, e.x)), Math.max(22, e.y - e.r - 10), label, e.chain >= 2 ? 0xf6c94c : bounceColor(e.mul), 17);
+          }
+          if (e.chain >= 2) {
+            this.comboN = e.chain;
+            this.comboT = 1.1;
+            this.comboText.text = `${e.chain}体まとめて！`;
+          }
           if (this.cat && this.catT <= 0) {
             this.cat.texture = this.catTex.happy ?? this.catTex.normal;
             this.catT = 0.8;
@@ -682,13 +676,33 @@ export class Battle {
           this.popText(lx, ly, `×${e.mul.toFixed(1)}`, bounceColor(e.mul), 15 + Math.min(6, e.walls * 1.2));
           break;
         }
-        case 'burst':
-          sfx.burst();
+        case 'fire':
+          this.burst(e.x, e.y, 4, 0xe0525e, 70, 0.3);
+          sfx.enemyFire();
           break;
-        case 'leak':
+        case 'pop':
+          this.impact(e.x, e.y, false);
+          this.burst(e.x, e.y, 7, 0xfff8e7, 150, 0.35, this.starTex);
+          sfx.pop();
+          haptic('light');
+          break;
+        case 'escape':
+          this.puff(e.x, Math.max(12, e.y), 0.7);
+          sfx.escape();
+          break;
+        case 'freeze':
+          this.shockwave(e.x, e.y, e.r, 0xa8dcf0);
+          break;
+        case 'heal':
+          this.burst(e.x, e.y, 6, 0x8cc46a, 90, 0.45);
+          break;
+        case 'spawn':
+          break;
+        case 'hurt':
           this.hurtT = 0.6;
           this.burst(e.x, e.y, 14, 0xe0525e, 160, 0.5);
-          sfx.leak();
+          this.floatText(e.x, e.y - 14, `-${e.dmg}`, 0xe0525e, 18);
+          sfx.hurt();
           haptic('heavy');
           if (prefs.shake) this.shake = Math.max(this.shake, 9);
           if (this.cat) {
@@ -747,8 +761,9 @@ export class Battle {
         }
       }
       v.c.position.set(e.x, e.y);
-      const near = s.baseY - (e.y + e.r) < DANGER_DIST;
-      v.warn.visible = near && Math.sin(performance.now() / 110) > -0.3;
+      // もうすぐ撃つ敵は赤い輪で知らせる（撃つ前に落とせば弾は来ない）
+      const tell = ENEMY[e.kind].fireGap > 0 && !e.leaving && e.fireT < TELL_T && e.slow <= 0;
+      v.warn.visible = tell && Math.sin(performance.now() / 70) > -0.5;
       v.sq = Math.max(0, v.sq - dt * 6);
       const breathe = Math.sin(performance.now() / 260 + v.ph) * 0.03;
       v.c.scale.set(1 + 0.16 * v.sq - breathe, 1 - 0.16 * v.sq + breathe);
@@ -801,6 +816,25 @@ export class Battle {
         g.destroy();
         this.bviews.delete(id);
         this.trailPts.delete(id);
+      }
+    }
+    // 敵の弾（おうちへ向かって飛ぶ。回しながら描く）
+    const sseen = new Set<number>();
+    for (const sh of s.shots) {
+      sseen.add(sh.id);
+      let g = this.sviews.get(sh.id);
+      if (!g) {
+        g = artSprite('fast', sh.big ? SHOT_SIZE * 1.5 : SHOT_SIZE);
+        this.sviews.set(sh.id, g);
+        this.layerB.addChild(g);
+      }
+      g.position.set(sh.x, sh.y);
+      g.rotation += dt * 7;
+    }
+    for (const [id, g] of this.sviews) {
+      if (!sseen.has(id)) {
+        g.destroy();
+        this.sviews.delete(id);
       }
     }
   }
@@ -892,45 +926,6 @@ export class Battle {
       }
     }
 
-    // 狙い線（インクの点。暗い背景でも見えるように白いふち）
-    const a = this.aim;
-    a.clear();
-    if (this.pulling && len >= 14 && this.pull.y > len * 0.2 && !s.done) {
-      const l01 = Math.min(1, len / MAX_PULL);
-      const sp = MIN_SPEED + (s.stats.speed - MIN_SPEED) * l01;
-      const vx = (-this.pull.x / len) * sp;
-      const vy = (-this.pull.y / len) * sp;
-      const aimLv = s.stats.aim;
-      const r = preview(s, vx, vy, aimLv === 0 ? 0 : aimLv, aimLv === 0 ? 0.6 : 1.9);
-      const n = r.pts.length;
-      const step = 2;
-      for (let i = 0; i < n; i += step) {
-        const k = i / Math.max(1, n);
-        const rad = 3.6 - k * 1.6;
-        const al = 0.95 - k * 0.6;
-        a.circle(r.pts[i].x, r.pts[i].y, rad + 1.3).fill({ color: 0xfff8e7, alpha: al * 0.9 });
-        a.circle(r.pts[i].x, r.pts[i].y, rad).fill({ color: INK, alpha: al });
-      }
-      // 壁で跳ねるところに丸と倍率（どの角度なら何倍で当たるかを考えられるように）
-      let li = 0;
-      for (const w of r.walls) {
-        if (li >= 6) break;
-        const col = bounceColor(w.mul);
-        a.circle(w.x, w.y, 6.5).fill({ color: 0xfff8e7, alpha: 0.9 }).stroke({ width: 2.5, color: col });
-        const t = this.aimLabel(li++);
-        t.text = `×${w.mul.toFixed(1)}`;
-        t.style.fill = col;
-        t.position.set(Math.min(W - 30, Math.max(30, w.x)), Math.max(14, w.y + (w.y < 20 ? 16 : -13)));
-        t.visible = true;
-      }
-      for (let i = li; i < this.aimLabels.length; i++) this.aimLabels[i].visible = false;
-      for (const [id, v] of this.views) v.ring.visible = id === r.firstHit;
-    } else {
-      for (const v of this.views.values()) v.ring.visible = false;
-      for (const t of this.aimLabels) t.visible = false;
-    }
-    // ねらいの輪はゆっくり回す
-    for (const v of this.views.values()) if (v.ring.visible) v.ring.rotation += dt * 1.6;
     // 上や横に引いている（＝離すと発射しない）ときの案内
     const cancelling = this.pulling && len >= 14 && this.pull.y <= len * 0.2 && !s.done;
     this.hintText.visible = cancelling;
@@ -968,9 +963,9 @@ export class Battle {
     const hpStr = `${s.baseHp}/${s.baseMax}`;
     if (this.hpText.text !== hpStr) this.hpText.text = hpStr;
     this.hpText.position.set(x0 + wBar / 2, hy + 7);
-    // 敵がおうちの線に近いときはリボンを赤く光らせる
+    // 敵の弾がおうちに近いときはリボンを赤く光らせる
     let danger = false;
-    for (const e of s.enemies) if (s.baseY - (e.y + e.r) < DANGER_DIST) danger = true;
+    for (const sh of s.shots) if (s.baseY - sh.y < DANGER_DIST) danger = true;
     if (danger && !s.done) {
       const al = 0.4 + 0.3 * Math.sin(performance.now() / 110);
       h.rect(0, s.baseY - 5, W, 10).fill({ color: 0xe0525e, alpha: al });
@@ -1093,8 +1088,8 @@ export class Battle {
     this.app.ticker.add(tick);
   }
 
-  private shockwave(x: number, y: number, r: number): void {
-    const g = new Graphics().circle(0, 0, r).stroke({ width: 8, color: INK, alpha: 0.5 }).circle(0, 0, r).stroke({ width: 5, color: 0xf6c94c });
+  private shockwave(x: number, y: number, r: number, color = 0xf6c94c): void {
+    const g = new Graphics().circle(0, 0, r).stroke({ width: 8, color: INK, alpha: 0.5 }).circle(0, 0, r).stroke({ width: 5, color });
     g.position.set(x, y);
     g.scale.set(0.2);
     this.layerFx.addChild(g);
@@ -1109,7 +1104,7 @@ export class Battle {
       }
     };
     this.app.ticker.add(tick);
-    this.burst(x, y, 16, 0xff9f1c, 240, 0.5);
+    this.burst(x, y, 16, color === 0xf6c94c ? 0xff9f1c : color, 240, 0.5);
   }
 
   private bolt(x1: number, y1: number, x2: number, y2: number): void {
@@ -1139,17 +1134,6 @@ export class Battle {
       }
     };
     this.app.ticker.add(tick);
-  }
-
-  private aimLabel(i: number): Text {
-    while (this.aimLabels.length <= i) {
-      const t = new Text({ text: '', style: { fontFamily: FONT, fontWeight: '900', fontSize: 13, fill: CREAM, stroke: { color: INK, width: 4 } } });
-      t.anchor.set(0.5);
-      t.visible = false;
-      this.layerTop.addChild(t);
-      this.aimLabels.push(t);
-    }
-    return this.aimLabels[i];
   }
 
   /** その場ではじけて消える文字（動かない）。壁の倍率に使う */

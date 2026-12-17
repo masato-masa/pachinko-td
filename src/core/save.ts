@@ -3,7 +3,7 @@
 import { Preferences } from '@capacitor/preferences';
 import type { BallKind } from './sim';
 import { isNativeApp } from '../native/platform';
-import { ZERO_LEVELS, type Levels } from './upgrades';
+import { ZERO_LEVELS, multiRefund, type Levels } from './upgrades';
 import { BALL_ORDER, STAGES } from './stages';
 import { TEST_GOLD, TEST_LOADOUT, testMode } from './testmode';
 
@@ -54,7 +54,12 @@ async function loadRaw(): Promise<Save> {
     // 面がふえても前の記録はそのまま（足りないぶんは 0 でうめる）
     const stars = Array.isArray(o.stars) ? o.stars.slice(0, STAGES).map((x) => (typeof x === 'number' ? x : 0)) : f.stars;
     while (stars.length < STAGES) stars.push(0);
-    return { ...f, ...o, stars, levels: { ...f.levels, ...o.levels }, settings: { ...f.settings, ...o.settings } } as Save;
+    // 前の版の「玉の数」はなくしたので、買っていたぶんを返す（ねらい線は「ねらいの安定」にそのまま引きつぐ）
+    const old = (o.levels ?? {}) as Partial<Levels> & { multi?: number };
+    const refund = multiRefund(old.multi ?? 0);
+    const levels = { ...f.levels };
+    for (const k of Object.keys(levels) as (keyof Levels)[]) if (typeof old[k] === 'number') levels[k] = old[k] as number;
+    return { ...f, ...o, gold: (o.gold ?? 0) + refund, stars, levels, settings: { ...f.settings, ...o.settings } } as Save;
   } catch {
     return fresh();
   }

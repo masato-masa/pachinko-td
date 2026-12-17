@@ -1,4 +1,4 @@
-import { type BallKind, type EnemyKind, type SpawnDef, type StageDef, W } from './sim';
+import { type BallKind, type EnemyKind, type Pattern, type SpawnDef, type StageDef, W } from './sim';
 
 export const WORLDS = 10;
 export const PER_WORLD = 10;
@@ -37,47 +37,77 @@ function mulberry32(a: number): () => number {
   };
 }
 
-// ---- 敵の強さのカーブ（バランスの調整口。npm run sim で確かめる） ----
-// 1 面ごとに同じ割合で少しずつ強くなる（途中で急に強くなる上乗せはなくした）
-export const HP_GROW = 1.075;
-export const RAMP_FROM = 25; // ここから強化（玉の数・そうてん）が追いつきすぎる分を、ゆっくり上乗せする
-export const RAMP_TO = 85;
-export const RAMP_K = 7; // 上乗せの最大（×3）。70 面かけて少しずつ。お金はこの分を増やさない
+// ---- ステージの強さ（バランスの調整口。npm run sim で確かめる） ----
+// 敵はどれも基本 1 発。ちからが「そのステージの強さ」の 75% に届かないと 2 発要る（sim.ts の hitDamage）。
+// だから強さはゆっくり上げるだけ。むずかしさは、敵の数・動き・弾の速さ・撃つ間かくでつける。
+export const HP_GROW = 1.056; // 1 面ごとの強さの伸び（ちから 1 段＝×1.2 なので、およそ 3.3 面に 1 段）
 export const SAW = 0.05; // ワールドの最初の面をほんの少し弱くする（ボスのあとにひと息つく）
-export const BOSS_HP = [12, 15, 17, 19, 20, 21, 22, 23, 24, 25]; // ワールドごとのボスの体力（ふつう＝1 の倍率）
+/** ワールドごとのボスの当たりの数（ちからが足りていれば、この回数当てると倒れる）。 */
+export const BOSS_HITS = [6, 7, 8, 8, 9, 9, 10, 10, 11, 12];
 
 /** ワールドの中のノコギリ（最初の面 1-SAW → ボス 1）。 */
 export function sawOf(index: number): number {
   return 1 - SAW + (SAW * (index % PER_WORLD)) / (PER_WORLD - 1);
 }
 
-/** 中盤のゆるい上乗せ（RAMP_FROM〜RAMP_TO で 1 → 1+RAMP_K。1 面あたりは多いところでも 4% ほど）。 */
-export function rampOf(index: number): number {
-  const u = Math.min(1, Math.max(0, (index - RAMP_FROM) / (RAMP_TO - RAMP_FROM)));
-  // 倍率の対数をなめらかに上げる（1 面ごとの伸びがなめらかに増えて、なめらかに戻る）
-  return Math.pow(1 + RAMP_K, u * u * (3 - 2 * u));
-}
-
-/** 面ごとの敵の体力の倍率。 */
+/** 面ごとの強さ（これに見合うちからがあれば、敵は 1 発で倒れる）。 */
 export function hpScaleOf(index: number): number {
-  return Math.pow(HP_GROW, index) * rampOf(index) * sawOf(index);
+  return Math.pow(HP_GROW, index) * sawOf(index);
 }
 
-/**
- * 並び方。壁ぞいの縦の列や横一列で出てくると、壁で跳ねさせて 1 発でまとめて当てやすい。
- * 1-3 から少しずつまざり、後半ほど多い。
- */
-type Formation = 'one' | 'wallCol' | 'row' | 'both';
+/** 0〜1 のなめらかな進み（面の番号から）。 */
+function prog(index: number): number {
+  return Math.min(1, index / (STAGES - 1));
+}
+
+/** 敵の弾の速さ（px/秒）。 */
+export function shotSpeedOf(index: number): number {
+  return Math.round(84 + 96 * prog(index));
+}
+/** 撃つ間かくの倍率（小さいほどよく撃つ）。最初の面は特にゆっくり。 */
+export function fireMulOf(index: number): number {
+  if (index < 3) return 1.6 - index * 0.15;
+  return 1.2 - 0.62 * prog(index);
+}
+
+/** 出てくる動き方。ワールド 1 の途中から少しずつ足す。 */
+function patternsOf(index: number): Pattern[] {
+  const p: Pattern[] = ['pop'];
+  if (index >= 3) p.push('sweep');
+  if (index >= 6) p.push('dive');
+  if (index >= 10) p.push('arc');
+  if (index >= 20) p.push('loop');
+  return p;
+}
+
+/** 種類ごとに似合う動き方（なければ面の動き方から選ぶ）。 */
+const LIKES: Partial<Record<EnemyKind, Pattern[]>> = {
+  fast: ['arc', 'sweep', 'dive'],
+  tough: ['pop', 'loop', 'sweep'],
+  shield: ['pop', 'sweep'],
+  split: ['dive', 'sweep', 'loop'],
+  healer: ['pop', 'loop'],
+};
 
 function pickKind(pool: EnemyKind[], newest: EnemyKind, rnd: () => number): EnemyKind {
   if (pool.length <= 1) return 'normal';
   const r = rnd();
-  if (r < 0.34) return newest;
-  if (r < 0.6) return pool[1 + Math.floor(rnd() * (pool.length - 1))];
+  if (r < 0.3) return newest;
+  if (r < 0.55) return pool[1 + Math.floor(rnd() * (pool.length - 1))];
   return 'normal';
 }
 
-/** レベル番号から決まる（同じ番号なら必ず同じ面）。 */
+function pickPattern(kind: EnemyKind, pats: Pattern[], rnd: () => number): Pattern {
+  const liked = (LIKES[kind] ?? []).filter((p) => pats.includes(p));
+  if (liked.length && rnd() < 0.7) return liked[Math.floor(rnd() * liked.length)];
+  return pats[Math.floor(rnd() * pats.length)];
+}
+
+/**
+ * レベル番号から決まる（同じ番号なら必ず同じ面）。
+ * 面は「時間割」: 決まった時刻に、決まった種類・動き方の敵が 1〜4 匹の組で出てくる。
+ * 敵はしばらく居座って弾を撃ち、時間がたつと帰っていく。早く倒せば撃たれずにすむ。
+ */
 export function stageDef(index: number): StageDef {
   const world = Math.floor(index / PER_WORLD);
   const no = (index % PER_WORLD) + 1;
@@ -90,51 +120,74 @@ export function stageDef(index: number): StageDef {
   }
   // 6 ワールド目からは、そのワールドで多めに出る種類を決める
   const newest = world < NEW_KIND.length ? pool[pool.length - 1] : NEW_KIND[world % NEW_KIND.length];
-  const n = Math.round(13 + Math.min(index, 60) * 0.55) - (boss ? 6 : 0);
-  const dur = 36 + Math.min(index, 60) * 0.22;
-  // 並びで出す割合（1-3 から 0.2 → 後半 0.6）
-  const formRate = index < 2 ? 0 : Math.min(0.6, 0.2 + index * 0.006);
+  const pats = patternsOf(index);
+  const u = prog(index);
+  // 敵の数（子は数えない）。ボスの面は少なめ
+  const n = Math.round(7 + 21 * Math.pow(u, 0.8) + (index < 10 ? index * 0.3 : 0)) - (boss ? 5 : 0);
+  // 組と組の間（秒）。後ほど詰まる。組の大きさで少し伸ばす
+  const gap0 = 5.2 - 2.0 * Math.pow(u, 0.7);
+  const maxGroup = index < 3 ? 1 : index < 10 ? 2 : index < 30 ? 3 : 4;
+
   const spawns: SpawnDef[] = [];
-  let i = 0;
-  while (i < n) {
-    const t0 = dur * Math.pow(i / n, 0.92) + rnd() * 0.8;
-    let f: Formation = 'one';
-    if (rnd() < formRate && n - i >= 3) {
-      const r = rnd();
-      f = r < 0.45 ? 'wallCol' : r < 0.8 ? 'row' : 'both';
-    }
+  let t = 1.2;
+  let made = 0;
+  while (made < n) {
+    const m = Math.min(n - made, 1 + Math.floor(rnd() * maxGroup));
     const kind = pickKind(pool, newest, rnd);
-    if (f === 'wallCol') {
-      // 壁ぞいに縦に 3 匹（壁で跳ねた玉が続けて当たる）
-      const left = rnd() < 0.5;
-      const x = left ? 26 : W - 26;
-      for (let k = 0; k < 3 && i < n; k++, i++) spawns.push({ t: t0 + k * 2.1, x, kind: k === 0 ? kind : 'normal' });
-    } else if (f === 'row') {
-      // 横一列に 3〜4 匹（浅い角度で壁を行き来すると全部に当たる）
-      const m = Math.min(n - i, rnd() < 0.5 ? 3 : 4);
-      const x0 = 40 + rnd() * 20;
-      const gap = (W - 80 - (x0 - 40)) / Math.max(1, m - 1);
-      for (let k = 0; k < m; k++, i++) spawns.push({ t: t0 + k * 0.05, x: x0 + k * gap, kind: k === 1 ? kind : 'normal' });
-    } else if (f === 'both') {
-      // 左右の壁ぎわに 1 匹ずつ（斜めに撃って壁で返すと両方に当たる）
-      spawns.push({ t: t0, x: 26, kind });
-      spawns.push({ t: t0 + 0.4, x: W - 26, kind: 'normal' });
-      i += 2;
+    const pat = pickPattern(kind, pats, rnd);
+    const y = 0.12 + rnd() * 0.5;
+    if (pat === 'arc') {
+      // 同じ側から、少しずつ間をあけて弧を描いて横切る列
+      const side = rnd() < 0.5 ? -1 : 1;
+      for (let k = 0; k < m; k++) spawns.push({ t: t + k * 0.7, x: W / 2, y, kind: k === 0 ? kind : 'normal', pat, side });
+    } else if (pat === 'pop' && m >= 2) {
+      // 左右に分かれて、ぱっと飛びこむ
+      for (let k = 0; k < m; k++) {
+        const x = m === 2 ? W / 2 + (k === 0 ? -1 : 1) * (60 + rnd() * 70) : 40 + (k * (W - 80)) / (m - 1) + (rnd() - 0.5) * 20;
+        spawns.push({ t: t + k * 0.25, x, y: Math.min(0.7, y + (rnd() - 0.5) * 0.2), kind: k === 0 ? kind : 'normal', pat });
+      }
     } else {
-      spawns.push({ t: t0, x: 28 + rnd() * (W - 56), kind });
-      i++;
+      // 横に動く・突っこむ・8 の字。高さをずらして重ならないように
+      for (let k = 0; k < m; k++) {
+        const side = rnd() < 0.5 ? -1 : 1;
+        spawns.push({
+          t: t + k * 0.9,
+          x: 50 + rnd() * (W - 100),
+          y: Math.min(0.72, y + k * 0.13),
+          kind: k === 0 ? kind : 'normal',
+          pat,
+          side,
+        });
+      }
     }
+    made += m;
+    t += gap0 * (0.75 + 0.25 * m) * (0.85 + rnd() * 0.3);
   }
-  if (boss) spawns.push({ t: dur * 0.5, x: W / 2, kind: 'boss' });
+  if (boss) {
+    spawns.push({ t: 2.5, x: W / 2, y: 0.12, kind: 'boss', pat: 'sweep', side: 1 });
+    // ボスのまわりは少し間をあける
+    for (const s of spawns) if (s.kind !== 'boss') s.t = s.t * 1.15 + 3;
+  }
   spawns.sort((a, b) => a.t - b.t);
-  return { index, world, no, hpScale: hpScaleOf(index), spawns, boss, bossHp: boss ? BOSS_HP[world] : undefined, goldMul: 1 / (sawOf(index) * rampOf(index)) };
+  return {
+    index,
+    world,
+    no,
+    hpScale: hpScaleOf(index),
+    spawns,
+    boss,
+    bossHp: boss ? BOSS_HITS[world] : undefined,
+    goldMul: 1 / sawOf(index),
+    shotSpeed: shotSpeedOf(index),
+    fireMul: fireMulOf(index),
+  };
 }
 
 export const BALL_INFO: Record<BallKind, { name: string; desc: string; price: number; color: string }> = {
   yarn: { name: 'けいと玉', desc: 'ふつうの玉。よくはねる', price: 0, color: '#ff8fa3' },
-  bell: { name: 'すず玉', desc: 'あたると近くの敵にもひびく', price: 350, color: '#ffd166' },
-  iron: { name: 'てつ玉', desc: 'つらぬいて進む', price: 900, color: '#8d99ae' },
-  ice: { name: 'こおり玉', desc: 'あたった敵がおそくなる', price: 1700, color: '#8ecae6' },
-  bomb: { name: 'ばくだん玉', desc: 'あたるとはんいダメージ', price: 3000, color: '#e76f51' },
+  bell: { name: 'すず玉', desc: '近くの敵にもひびき、まわりの弾を消す', price: 350, color: '#ffd166' },
+  iron: { name: 'てつ玉', desc: '敵も弾もつらぬいて進む', price: 900, color: '#8d99ae' },
+  ice: { name: 'こおり玉', desc: 'まわりの敵をしばらく止める', price: 1700, color: '#8ecae6' },
+  bomb: { name: 'ばくだん玉', desc: 'ばくはつで敵も弾もまとめて消す', price: 3000, color: '#e76f51' },
 };
 export const BALL_ORDER: BallKind[] = ['yarn', 'bell', 'iron', 'ice', 'bomb'];

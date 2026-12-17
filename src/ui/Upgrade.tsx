@@ -8,7 +8,7 @@ import { haptic, sfx } from './audio';
 import { fmt, useCount } from './count';
 import { Art } from './ArtImg';
 
-const ICON: Record<string, string> = { power: 'paw', speed: 'ic-speed', reload: 'ic-reload', multi: 'ic-multi', aim: 'ic-aim', baseHp: 'house', gold: 'coin' };
+const ICON: Record<string, string> = { power: 'paw', speed: 'ic-speed', reload: 'ic-reload', aim: 'ic-aim', baseHp: 'house', gold: 'coin' };
 
 interface Props {
   save: Save;
@@ -18,7 +18,6 @@ interface Props {
 
 function Preview({ save }: { save: Save }) {
   const l = save.levels;
-  const n = 1 + l.multi;
   const glow = Math.min(1, l.power / 30);
   const kind = save.loadout[0] ?? 'yarn';
   return (
@@ -26,10 +25,7 @@ function Preview({ save }: { save: Save }) {
       <div className="pv-glow" style={{ opacity: 0.35 + glow * 0.5, transform: `scale(${1 + glow * 0.5})` }} />
       <Art n="sling" className="pv-sling" />
       <Art n="pouch" className="pv-pouch" />
-      {Array.from({ length: n }, (_, i) => {
-        // 玉の数がふえても同じ向きに縦に並んで飛ぶ（連射）
-        return <Art key={i} n={kind} className="pv-ball" style={{ transform: `translate(-50%, 0) translateY(${-(34 + l.speed * 3) + i * 26}px)`, opacity: 1 - i * 0.18 }} />;
-      })}
+      <Art n={kind} className="pv-ball" style={{ transform: `translate(-50%, 0) translateY(${-(34 + l.speed * 3)}px)` }} />
     </div>
   );
 }
