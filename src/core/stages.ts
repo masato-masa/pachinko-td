@@ -66,7 +66,7 @@ export function shotSpeedOf(index: number): number {
 }
 /** 撃つ間かくの倍率（小さいほどよく撃つ）。最初の面は特にゆっくり。 */
 export function fireMulOf(index: number): number {
-  if (index < 3) return 1.6 - index * 0.15;
+  if (index < 6) return 2.1 - index * 0.15; // 最初の数面は弾をゆっくり（狙いに慣れるまで）
   return 1.2 - 0.62 * prog(index);
 }
 

@@ -18,6 +18,8 @@ function mulberry32(a: number) {
 
 /** 1 本の軌道の点数。敵（いまの速さでまっすぐ進むと見込んだ位置）と、おうちへ来る弾に近いほど高い。
  * ボットは補助線を見ないので、ここで「人が感覚で狙う」の代わりをする。 */
+const THINK = Number(process.env.THINK ?? 0.25);
+
 function score(s: State, vx: number, vy: number): number {
   const path = flight(s, vx, vy, 1.6, 1 / 60);
   let best = 0;
@@ -49,7 +51,7 @@ function play(idx: number, lv: Levels, err: number, rnd: () => number, loadout: 
   while (!s.done && s.t < 400) {
     think -= dt;
     if (canFire(s) && think <= 0) {
-      think = 0.25; // 人は狙うのに少し時間がかかる
+      think = THINK; // 人は狙うのに少し時間がかかる（THINK=秒で変えられる）
       let best = { sc: 0, dx: 0, dy: -1, pull: 1 };
       for (let k = 0; k < 10; k++) {
         const ang = -Math.PI / 2 + (rnd() - 0.5) * 2 * 1.25;

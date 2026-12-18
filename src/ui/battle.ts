@@ -1296,8 +1296,11 @@ export class Battle {
       else if (e.key === 'e') {
         // 残りの出現をとばし、敵を 1 匹だけ残す（ボスがいればボス、いなければいちばん下の敵）。
         // ボスのステージでボスがまだ出ていなければ、ボスだけを今すぐ出す。
-        const bossLeft = s.stage.spawns.slice(s.spawnIdx).find((d) => d.kind === 'boss');
+        const rest = s.stage.spawns.slice(s.spawnIdx);
+        const bossLeft = rest.find((d) => d.kind === 'boss');
         s.spawnIdx = s.stage.spawns.length;
+        // まだ 1 匹も出ていなければ、次の敵を今すぐ出す（すぐクリアにならないように）
+        if (!s.enemies.length && !bossLeft && rest[0]) addEnemy(s, rest[0].kind, rest[0].x, 60);
         const keep = s.enemies.find((en) => en.kind === 'boss') ?? s.enemies.reduce<(typeof s.enemies)[number] | null>((a, en) => (!a || en.y > a.y ? en : a), null);
         if (bossLeft && keep?.kind !== 'boss') {
           s.enemies = [];
